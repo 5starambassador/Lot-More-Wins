@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { TextInput } from 'react-native';
+import { type TextInputInstance } from 'react-native';
 import { useRouter } from 'expo-router';
 import { partnerContactStepSchema } from '@lotmorewins/validation';
 import type { PartnerReferredByPayload } from '@lotmorewins/types';
@@ -37,8 +37,8 @@ export default function DetailsScreen() {
   const [referredByErrors, setReferredByErrors] = useState<ReferredByErrors>({});
   const [taken, setTaken] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const emailRef = useRef<TextInput>(null);
-  const mobileRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInputInstance>(null);
+  const mobileRef = useRef<TextInputInstance>(null);
 
   const clear = (key: keyof Errors) => {
     if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));

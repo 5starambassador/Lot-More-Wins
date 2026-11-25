@@ -1,5 +1,5 @@
 import { forwardRef, useState, type ReactNode } from 'react';
-import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import { StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native';
 import { colors, fonts, radius, space } from '../../theme/tokens';
 import { Txt } from './Txt';
 
@@ -8,7 +8,7 @@ import { Txt } from './Txt';
  * no filled boxes or heavy chrome.
  */
 export const Field = forwardRef<
-  TextInput,
+  TextInputInstance,
   TextInputProps & { label: string; error?: string | null; hint?: string; prefix?: string; accessory?: ReactNode }
 >(function Field({ label, error, hint, prefix, accessory, onFocus, onBlur, style, ...input }, ref) {
   const [focused, setFocused] = useState(false);

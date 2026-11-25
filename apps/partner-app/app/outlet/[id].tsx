@@ -332,7 +332,7 @@ export default function OutletDetailScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, ...canvasFill },
   flex: { flex: 1 },
-  fill: { ...StyleSheet.absoluteFillObject },
+  fill: { ...StyleSheet.absoluteFill },
   pad: { paddingHorizontal: GUTTER },
   hero: { height: HERO_HEIGHT, backgroundColor: colors.surface },
   heroEmpty: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceRaised },

@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   pressed: { transform: [{ scale: 0.985 }], ...RIM_PRESSED },
-  fill: { ...StyleSheet.absoluteFillObject },
+  fill: { ...StyleSheet.absoluteFill },
   sheen: { position: 'absolute', top: 0, left: 0, right: 0, height: '60%' },
   caustic: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '35%' },
   // Inset by the corner radius so the line stays on the straight part of the top edge.

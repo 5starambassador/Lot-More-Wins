@@ -8,16 +8,9 @@
     "icon": "./assets/icon.png",
     "scheme": "lotmorewins-partner",
     "userInterfaceStyle": "dark",
-    "newArchEnabled": true,
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#D12426"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.lotmorewins.partner",
-      "bundleNumber": "1",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
@@ -97,6 +90,19 @@
           "android": {
             "enableMinifyInReleaseBuilds": true
           }
+        }
+      ],
+      "expo-asset",
+      "expo-font",
+      "expo-image",
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 280,
+          "resizeMode": "contain",
+          "backgroundColor": "#D12426"
         }
       ]
     ],

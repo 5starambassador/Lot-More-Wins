@@ -111,7 +111,7 @@ export function ImageViewer({
 
 const styles = StyleSheet.create({
   // Above everything else on the screen, including elevated cards.
-  backdrop: { ...StyleSheet.absoluteFillObject, zIndex: 100, elevation: 24, backgroundColor: 'rgb(12, 1, 1)' },
+  backdrop: { ...StyleSheet.absoluteFill, zIndex: 100, elevation: 24, backgroundColor: 'rgb(12, 1, 1)' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingVertical: space.sm },
   round: {
     width: 42,
@@ -124,7 +124,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stage: { flex: 1, justifyContent: 'center' },
-  image: { ...StyleSheet.absoluteFillObject },
+  image: { ...StyleSheet.absoluteFill },
   side: { position: 'absolute', backgroundColor: 'rgba(20, 2, 2, 0.6)' },
   sideLeft: { left: space.sm },
   sideRight: { right: space.sm },

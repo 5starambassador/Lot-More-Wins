@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 import { colors, fonts } from '../../theme/tokens';
 import { Txt } from './Txt';
 
@@ -17,7 +17,7 @@ export function OtpInput({
   onComplete?: (value: string) => void;
   autoFocus?: boolean;
 }) {
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
 
   const handleChange = (raw: string) => {
     const cleaned = raw.replace(/\D/g, '').slice(0, LENGTH);

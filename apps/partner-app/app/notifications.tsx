@@ -129,7 +129,7 @@ export default function NotificationsScreen() {
           onEndReached={() => {
             if (notifications.hasNextPage && !notifications.isFetchingNextPage) notifications.fetchNextPage();
           }}
-          ListFooterComponent={notifications.isFetchingNextPage ? <ActivityIndicator color={colors.gold} style={styles.more} /> : null}
+          ListFooterComponent={notifications.isFetchingNextPage ? <ActivityIndicator color={colors.gold} style={styles.more} /> : undefined}
           keyExtractor={(n) => n.id}
           contentContainerStyle={[styles.pad, styles.grow]}
           renderItem={({ item }) => (
@@ -144,7 +144,7 @@ export default function NotificationsScreen() {
           refreshControl={
             <RefreshControl
               refreshing={notifications.isRefetching && !notifications.isFetchingNextPage}
-              onRefresh={() => notifications.refetch()}
+              onRefresh={() => void notifications.refetch()}
               tintColor={colors.gold}
             />
           }

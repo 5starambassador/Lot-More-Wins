@@ -233,7 +233,7 @@ export default function TransactionScreen() {
   const credit = t.kind === 'REWARD';
 
   return (
-    <Screen refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} tintColor={colors.gold} />}>
+    <Screen refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} tintColor={colors.gold} />}>
       <TopBar title="Transaction" />
       <Animated.View entering={FadeIn.duration(350)} style={styles.hero}>
         <View style={[styles.heroIcon, credit && styles.heroIconGold]}>

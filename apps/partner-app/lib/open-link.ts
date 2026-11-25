@@ -1,11 +1,11 @@
 import { Linking } from 'react-native';
-import type { Href, Router } from 'expo-router';
+import type { Href, ImperativeRouter } from 'expo-router';
 
 /**
  * Opens where a notification points: a web link in the browser, or a page of this app
  * ("/wallet", "/qr/discount", "/outlet/<id>"). Returns false when the link is not usable.
  */
-export function openNotificationLink(router: Router, url: string | null | undefined): boolean {
+export function openNotificationLink(router: ImperativeRouter, url: string | null | undefined): boolean {
   const link = url?.trim();
   if (!link) return false;
   if (/^https?:\/\//i.test(link)) {

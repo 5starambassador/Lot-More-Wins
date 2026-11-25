@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
 import { Image } from 'expo-image';
 import { colors, space } from '../../theme/tokens';
 
@@ -25,7 +25,7 @@ export function HeroSlider({
   /** Drawn over the photos and under the dots (the hero's fade). */
   children?: ReactNode;
 }) {
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<ScrollViewInstance>(null);
   const [index, setIndex] = useState(0);
   const [dragging, setDragging] = useState(false);
   const many = images.length > 1;
@@ -81,7 +81,7 @@ export function HeroSlider({
 }
 
 const styles = StyleSheet.create({
-  fill: { ...StyleSheet.absoluteFillObject },
+  fill: { ...StyleSheet.absoluteFill },
   // Bottom right, clear of the logo that overlaps the middle of the bottom edge.
   dots: {
     position: 'absolute',

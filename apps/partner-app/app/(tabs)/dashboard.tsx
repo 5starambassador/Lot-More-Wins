@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
-import { AppState, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { AppState, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
@@ -91,7 +91,7 @@ export default function HomeScreen() {
   const home = useHome();
   const outletsQuery = useOutlets();
   const wallet = useWallet();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const outletsY = useRef(0);
   // Home's list carries each outlet's offer for this partner; the public list until it loads.
   const outlets = { ...outletsQuery, data: home.data?.outlets ?? outletsQuery.data };

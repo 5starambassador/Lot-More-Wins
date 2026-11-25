@@ -154,7 +154,7 @@ export default function ReferralHistoryScreen() {
           refreshControl={
             <RefreshControl
               refreshing={history.isRefetching && !history.isFetchingNextPage}
-              onRefresh={() => history.refetch()}
+              onRefresh={() => void history.refetch()}
               tintColor={colors.gold}
             />
           }
@@ -178,7 +178,7 @@ export default function ReferralHistoryScreen() {
               message="When a guest completes a bill at any outlet with your Referral QR, it will show up here."
             />
           }
-          ListFooterComponent={history.isFetchingNextPage ? <ActivityIndicator color={colors.gold} style={styles.more} /> : null}
+          ListFooterComponent={history.isFetchingNextPage ? <ActivityIndicator color={colors.gold} style={styles.more} /> : undefined}
         />
       )}
     </SafeAreaView>

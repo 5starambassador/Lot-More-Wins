@@ -78,7 +78,8 @@ export async function saveQrImage(source: QrImageSource, prefetched?: string): P
 
   try {
     // Loaded lazily so a build without the media module still reaches the folder-picker fallback.
-    const MediaLibrary = require('expo-media-library') as typeof import('expo-media-library');
+    // The `/legacy` entry: since SDK 56 the same functions on the main entry throw at runtime.
+    const MediaLibrary = require('expo-media-library/legacy') as typeof import('expo-media-library/legacy');
     // Android 13+ adds images to the gallery without any permission; older Android and iOS ask once.
     const needsPermission = Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) < 33);
     if (needsPermission) {

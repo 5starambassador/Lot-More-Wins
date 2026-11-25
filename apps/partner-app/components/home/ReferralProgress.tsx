@@ -209,7 +209,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     boxShadow: 'inset 0px 1px 0px rgba(255, 255, 255, 0.28), inset 1px 0px 0px rgba(255, 255, 255, 0.12), inset 0px -1px 0px rgba(0, 0, 0, 0.2)',
   },
-  glass: { ...StyleSheet.absoluteFillObject },
+  glass: { ...StyleSheet.absoluteFill },
   // Text starts to the right of the gift.
   head: { flexDirection: 'row', alignItems: 'center', paddingLeft: GIFT_SIZE - space.md },
   count: { flexDirection: 'row', alignItems: 'baseline', gap: 3 },
