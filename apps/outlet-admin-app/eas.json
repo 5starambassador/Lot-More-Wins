@@ -13,10 +13,16 @@
       "android": {
         "buildType": "apk"
       },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://superadmin.lotmorewins.com/api"
+      },
       "pnpm": "12.6.0"
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://superadmin.lotmorewins.com/api"
+      }
     }
   },
   "submit": {

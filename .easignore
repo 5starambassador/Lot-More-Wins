@@ -1,0 +1,52 @@
+# Dependencies & caches (mirrors .gitignore since EAS uses .easignore instead of .gitignore)
+.git/
+node_modules/
+.pnp/
+.pnp.js
+.turbo/
+.next/
+.expo/
+dist/
+build/
+coverage/
+logs/
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment & secrets
+.env
+.env*.local
+!.env.example
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# Prebuilt native folders (recreated from app.json on EAS)
+apps/partner-app/android/
+apps/partner-app/ios/
+apps/outlet-admin-app/android/
+apps/outlet-admin-app/ios/
+
+# Non-mobile workspace folders & release binaries
+apps/web/
+apps/landing-page/
+prisma/
+docs/
+releases/
+_bundle-builds/
+apk-builds/
+*.apk
+*.aab
+*.ipa
+*.zip
+
+# Store screenshot / marketing folders not bundled in the app
+apps/partner-app/assets/playstore-build-assets/
+apps/partner-app/assets/appstore-build-assets/
+apps/outlet-admin-app/assets/playstore-build-assets/
+apps/outlet-admin-app/assets/Screenshot*
+Screenshot*

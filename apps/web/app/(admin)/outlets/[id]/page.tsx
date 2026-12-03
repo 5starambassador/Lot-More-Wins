@@ -28,12 +28,13 @@ import { Panel, PanelHeader } from '@/components/ui/panel';
 import { Pagination, SkeletonRows, TBody, TD, TH, THead, TR, Table, TableScroll } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { DeleteRecordButton } from '@/components/admin/delete-record';
+import { OutletCouponsSection } from '@/components/admin/outlet-coupons';
 import { adminApi, errorMessage, isUnauthenticated, useAdminQuery } from '@/lib/admin-client';
 import { BILL_TYPE_LABEL, OUTLET_STATUS } from '@/lib/admin-labels';
 import { cn } from '@/lib/utils';
 import { formatDate, formatDateTime, formatINR, formatNumber } from '@/lib/format';
 
-type TabKey = 'overview' | 'profile';
+type TabKey = 'overview' | 'profile' | 'coupons';
 
 const BILLS_PAGE_SIZE = 10;
 const REDEMPTIONS_PAGE_SIZE = 10;
@@ -240,6 +241,7 @@ function OutletDetailView({ id }: { id: string }) {
           [
             ['overview', 'Overview'],
             ['profile', 'Profile & login'],
+            ['coupons', 'Coupons'],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -598,8 +600,8 @@ function OutletDetailView({ id }: { id: string }) {
             </div>
           </Panel>
         </div>
-      ) : (
-        <div className="animate-fade-in">
+      ) : tab === 'profile' ? (
+        <div className="space-y-6 animate-fade-in">
           <OutletForm
             key={formKey}
             mode="edit"
@@ -612,6 +614,11 @@ function OutletDetailView({ id }: { id: string }) {
             error={saveError}
             onSubmit={onSubmit}
           />
+          <OutletCouponsSection outletId={outlet.id} />
+        </div>
+      ) : (
+        <div className="animate-fade-in">
+          <OutletCouponsSection outletId={outlet.id} />
         </div>
       )}
 

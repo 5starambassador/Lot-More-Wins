@@ -15,6 +15,7 @@ import type {
 import * as Haptics from '../../lib/haptics';
 import { Button, Divider, FullScreenLoader, InfoRow, Notice, Panel, Screen, SectionLabel, StateView, Txt } from '../../components/ui';
 import { BrandLogo } from '../../components/brand/Brand';
+import { OutletCouponsSection } from '../../components/coupons/OutletCouponsSection';
 import apiClient, { describeError, isAuthError } from '../../lib/api';
 import { formatDateTime, formatINR, formatPercent } from '../../lib/format';
 import { useSession } from '../../store/session-store';
@@ -1040,6 +1041,8 @@ export default function SlabsScreen() {
         </Txt>
 
         <Button label="Save slabs" onPress={onSave} loading={save.isPending} disabled={!dirty && !SLABS.some((s) => splitNote(view, s))} />
+
+        <OutletCouponsSection onSignedOut={signOut} />
 
         <View style={styles.history}>
           <SectionLabel label="Recent changes" />

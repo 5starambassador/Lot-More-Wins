@@ -37,6 +37,7 @@ import {
   slabTypes,
 } from './outlet-offers';
 import { rupeeValueOf } from './points';
+import { resolveCouponForBill, type ResolvedCoupon } from './coupons';
 
 /**
  * Billing engine. Everything that affects money, points or eligibility is decided here,
@@ -124,8 +125,8 @@ export async function isFirstTimeDirect(
   if (!firstTimeWindowOpen(partner, validityDays)) return false;
   return (
     (await db.bill.count({
-        // A bill under the outlet's minimum got no discount, so it does not use up first-time status.
-      where: { partnerId: partner.id, outletId, transactionType: 'DIRECT_PARTNER', belowMinimumBill: false },
+      // A bill under the outlet's minimum or using a coupon got no first-time discount, so it does not use up first-time status.
+      where: { partnerId: partner.id, outletId, transactionType: 'DIRECT_PARTNER', belowMinimumBill: false, couponCode: null },
     })) === 0
   );
 }
@@ -136,7 +137,7 @@ function pointsExpiry(validityDays: number): Date | null {
 }
 
 async function isFirstTimeCustomer(db: Db, mobile: string, outletId: string) {
-  return (await db.bill.count({ where: { outletId, customer: { mobile }, belowMinimumBill: false } })) === 0;
+  return (await db.bill.count({ where: { outletId, customer: { mobile }, belowMinimumBill: false, couponCode: null } })) === 0;
 }
 
 // ============================================================================
@@ -367,6 +368,14 @@ export function serviceChargeOn(
     : roundMoney(amount.mul(outlet.serviceChargeValue).div(100));
 }
 
+export interface AppliedCouponTerms {
+  code: string;
+  name: string;
+  discountType: DiscountType;
+  discountValue: number;
+  updatedAt: string;
+}
+
 /**
  * Pure calculation of a bill from the saved settings and the outlet's terms (programme values,
  * no GST and no cash reward when no outlet is given).
@@ -377,6 +386,7 @@ export function serviceChargeOn(
  * where base is the bill or the taxable amount according to settings.pointsBasis (never service charge or GST).
  * A partner's own first bill at an outlet (direct QR, first-time discount) earns no cashback: no
  * purchase points and no purchase cash reward, whatever the outlet's cashback. Repeat bills earn it.
+ * When `appliedCoupon` is given, the coupon replaces the regular discount and zeroes all points and cashback.
  */
 export function calculateBill(
   settings: ConfiguredProgramSettings,
@@ -384,10 +394,81 @@ export function calculateBill(
   billAmount: number,
   outlet: OutletBillTerms = programmeBillTerms(settings),
   /** FIXED outlets: the ₹ discount the Outlet Admin picked; undefined = the full slab. */
-  flatDiscount?: number
+  flatDiscount?: number,
+  /** Optional validated outlet coupon: replaces normal discounts and zeroes all rewards/points. */
+  appliedCoupon?: AppliedCouponTerms
 ): BillCalculation {
   const category = ctx.partnerCategory ?? 'NON_ACHARIYA';
   const amount = new Decimal(billAmount).toDecimalPlaces(2);
+  const isReferral = ctx.qrType === 'REFERRAL';
+  const purchasePointsRecipient: PurchasePointsRecipient = !isReferral
+    ? 'PARTNER'
+    : ctx.customerIsPartner
+      ? 'CUSTOMER_PARTNER'
+      : 'CUSTOMER_PENDING';
+
+  if (appliedCoupon) {
+    const isCouponFixed = appliedCoupon.discountType === 'FIXED';
+    const couponDiscountRupees = isCouponFixed
+      ? Decimal.min(new Decimal(appliedCoupon.discountValue), amount)
+      : amount.mul(appliedCoupon.discountValue).div(100);
+    const taxableAmount = Decimal.max(0, amount.minus(couponDiscountRupees)).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+    const discountAmount = amount.minus(taxableAmount);
+    const discountPercentage = isCouponFixed
+      ? amount.gt(0)
+        ? discountAmount.div(amount).mul(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber()
+        : 0
+      : appliedCoupon.discountValue;
+    const serviceChargeAmount = serviceChargeOn(taxableAmount, outlet);
+    const gstAmount = roundMoney(taxableAmount.plus(serviceChargeAmount).mul(outlet.gstPercentage).div(100));
+    const exactAmount = taxableAmount.plus(serviceChargeAmount).plus(gstAmount);
+    const finalAmount = roundOffRupees(exactAmount);
+
+    return {
+      transactionType: isReferral ? 'REFERRAL' : 'DIRECT_PARTNER',
+      isFirstTime: false,
+      billAmount: amount.toNumber(),
+      discountPercentage,
+      discountType: appliedCoupon.discountType,
+      flatDiscountCap: 0,
+      flatDiscountAmount: isCouponFixed ? discountAmount.toNumber() : 0,
+      belowMinimumBill: false,
+      minBillAmount: 0,
+      birthdayBonusPercentage: 0,
+      referralRewardPercentage: 0,
+      discountAmount: discountAmount.toNumber(),
+      taxableAmount: taxableAmount.toNumber(),
+      serviceChargeType: outlet.serviceChargeType,
+      serviceChargeValue: outlet.serviceChargeValue,
+      serviceChargeAmount: serviceChargeAmount.toNumber(),
+      gstPercentage: outlet.gstPercentage,
+      gstAmount: gstAmount.toNumber(),
+      walletRedeemPoints: 0,
+      walletRedeemAmount: 0,
+      roundOffAmount: finalAmount.minus(exactAmount).toNumber(),
+      finalAmount: finalAmount.toNumber(),
+      partnerCategory: category,
+      pointsBasis: settings.pointsBasis,
+      pointsBaseAmount: 0,
+      pointsRatio: { ...settings.pointsToRupees },
+      purchasePointsPercentage: 0,
+      purchasePoints: 0,
+      purchasePointsRecipient,
+      referralPointsPercentage: 0,
+      referralPoints: 0,
+      cashRewardPurchasePercentage: 0,
+      cashRewardPurchaseAmount: 0,
+      cashRewardReferralPercentage: 0,
+      cashRewardReferralAmount: 0,
+      firstReferralBonus: false,
+      firstReferralBonusAmount: 0,
+      couponCode: appliedCoupon.code,
+      couponName: appliedCoupon.name,
+      settingsVersion: pricingVersion(pricingVersion(settings.updatedAt, outlet.version), appliedCoupon.updatedAt),
+      outletSettingsVersion: outlet.version,
+    };
+  }
+
   const discountType = outlet.types[discountSlabFor(ctx.qrType, ctx.isFirstTime)];
   // Under the outlet's minimum bill there is no discount at all (no birthday bonus, no referral reward used).
   const belowMinimumBill = isBelowMinimum(amount, outlet.minBillAmount);
@@ -429,7 +510,6 @@ export function calculateBill(
   };
   const pointsOf = (r: { rupees: Prisma.Decimal }) => roundMoney(r.rupees.mul(pointsPerRupee));
 
-  const isReferral = ctx.qrType === 'REFERRAL';
   // The partner's own first bill here already gets the first-time discount: no cashback on it
   // (a first bill under the minimum gets no discount, so it does earn cashback).
   const cashbackAllowed = isReferral || !ctx.isFirstTime || belowMinimumBill;
@@ -457,11 +537,6 @@ export function calculateBill(
         rewards.cashRewardReferralPercentage,
         outlet.flat.cashRewardReferral
       );
-  const purchasePointsRecipient: PurchasePointsRecipient = !isReferral
-    ? 'PARTNER'
-    : ctx.customerIsPartner
-      ? 'CUSTOMER_PARTNER'
-      : 'CUSTOMER_PENDING';
 
   return {
     transactionType: isReferral ? 'REFERRAL' : 'DIRECT_PARTNER',
@@ -501,6 +576,8 @@ export function calculateBill(
     cashRewardReferralAmount: roundMoney(cashReferral.rupees).toNumber(),
     firstReferralBonus,
     firstReferralBonusAmount: firstReferralBonus ? outlet.firstReferralBonus.amount : 0,
+    couponCode: null,
+    couponName: null,
     settingsVersion: pricingVersion(settings.updatedAt, outlet.version),
     outletSettingsVersion: outlet.version,
   };
@@ -623,7 +700,7 @@ async function partnerIdForMobile(db: Db, mobile: string): Promise<string | null
 async function isFirstReferralAtOutlet(db: Db, referrerPartnerId: string, outletId: string) {
   return (
     (await db.bill.count({
-      where: { referrerPartnerId, outletId, transactionType: 'REFERRAL', belowMinimumBill: false },
+      where: { referrerPartnerId, outletId, transactionType: 'REFERRAL', belowMinimumBill: false, couponCode: null },
     })) === 0
   );
 }
@@ -734,6 +811,16 @@ export async function lookupCustomer(mobile: string): Promise<CustomerLookup | n
   };
 }
 
+function appliedCouponTerms(resolved: ResolvedCoupon): AppliedCouponTerms {
+  return {
+    code: resolved.code,
+    name: resolved.coupon.name,
+    discountType: resolved.coupon.discountType,
+    discountValue: resolved.coupon.discountValue.toNumber(),
+    updatedAt: resolved.coupon.updatedAt.toISOString(),
+  };
+}
+
 export async function previewBill(
   outlet: OutletRow,
   input: {
@@ -741,14 +828,25 @@ export async function previewBill(
     billAmount: number;
     customer?: ReferredCustomerInput;
     flatDiscount?: number;
+    couponCode?: string;
   }
 ): Promise<BillCalculation> {
   assertOutletCanTransact(outlet);
   const settings = await requireConfiguredSettings();
   const qr = await resolveQr(prisma, input.qrCode);
   assertCustomerMatchesQr(qr, input.customer);
+  const resolvedCoupon = input.couponCode
+    ? await resolveCouponForBill(prisma, outlet.id, input.couponCode, input.billAmount)
+    : undefined;
   const { ctx } = await buildContext(prisma, settings, qr, input.customer, outlet.id);
-  return calculateBill(settings, ctx, input.billAmount, outletBillTerms(settings, outlet), input.flatDiscount);
+  return calculateBill(
+    settings,
+    ctx,
+    input.billAmount,
+    outletBillTerms(settings, outlet),
+    input.flatDiscount,
+    resolvedCoupon ? appliedCouponTerms(resolvedCoupon) : undefined
+  );
 }
 
 const partnerSelect = {
@@ -773,6 +871,7 @@ export const billInclude = {
       partnerId: true,
     },
   },
+  coupon: { select: { id: true, name: true } },
   pointEntries: { select: { type: true, partnerId: true } },
 } satisfies Prisma.BillInclude;
 
@@ -851,6 +950,8 @@ export function serializeBill(bill: BillWithRelations): BillRecord {
     cashRewardReferralAmount: bill.cashRewardReferralAmount.toNumber(),
     firstReferralBonus: bill.firstReferralBonus,
     firstReferralBonusAmount: bill.firstReferralBonusAmount.toNumber(),
+    couponCode: bill.couponCode ?? null,
+    couponName: bill.coupon?.name ?? null,
     settingsVersion: bill.settingsVersion?.toISOString() ?? null,
     outletSettingsVersion: bill.outletSettingsVersion?.toISOString() ?? null,
     createdAt: bill.createdAt.toISOString(),
@@ -895,8 +996,10 @@ export async function createBill(
     idempotencyKey: string;
     settingsVersion?: string;
     flatDiscount?: number;
+    couponCode?: string;
   }
 ): Promise<{ bill: BillRecord; replayed: boolean }> {
+  const normalizedCoupon = input.couponCode?.trim().toUpperCase() || null;
   try {
     return await prisma.$transaction(
       async (tx) => {
@@ -909,11 +1012,14 @@ export async function createBill(
         const qr = await resolveQr(tx, input.qrCode);
         assertCustomerMatchesQr(qr, input.customer);
 
-        // Serialize concurrent bills for the same QR (and referred customer) so that
-        // idempotency, duplicate detection and first-time status cannot race.
+        // Serialize concurrent bills for the same QR (and referred customer / coupon) so that
+        // idempotency, duplicate detection, unique coupon redemption and first-time status cannot race.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`bill:qr:${qr.id}`}))`;
         if (input.customer) {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`bill:cust:${input.customer.mobile}`}))`;
+        }
+        if (normalizedCoupon) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`bill:coupon:${outlet.id}:${normalizedCoupon}`}))`;
         }
 
         const replay = await tx.bill.findUnique({
@@ -929,12 +1035,17 @@ export async function createBill(
           const sameRequest =
             replay.qrCodeId === qr.id &&
             replay.billAmount.equals(new Decimal(input.billAmount).toDecimalPlaces(2)) &&
-            (replay.customer?.mobile ?? null) === (input.customer?.mobile ?? null);
+            (replay.customer?.mobile ?? null) === (input.customer?.mobile ?? null) &&
+            (replay.couponCode ?? null) === normalizedCoupon;
           if (!sameRequest) {
             throw new HttpError(409, 'This request key was already used for a different bill', 'IDEMPOTENCY_CONFLICT');
           }
           return { bill: serializeBill(replay), replayed: true };
         }
+
+        const resolvedCoupon = normalizedCoupon
+          ? await resolveCouponForBill(tx, outlet.id, normalizedCoupon, input.billAmount)
+          : undefined;
 
         const duplicate = await tx.bill.findFirst({
           where: {
@@ -942,6 +1053,7 @@ export async function createBill(
             qrCodeId: qr.id,
             billAmount: new Decimal(input.billAmount).toDecimalPlaces(2),
             customer: input.customer ? { mobile: input.customer.mobile } : undefined,
+            couponCode: normalizedCoupon,
             createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
           },
           select: { billNumber: true },
@@ -964,7 +1076,8 @@ export async function createBill(
           ctx,
           input.billAmount,
           outletBillTerms(settings, currentOutlet),
-          input.flatDiscount
+          input.flatDiscount,
+          resolvedCoupon ? appliedCouponTerms(resolvedCoupon) : undefined
         );
 
         if (input.settingsVersion && input.settingsVersion !== calc.settingsVersion) {
@@ -1038,11 +1151,21 @@ export async function createBill(
             cashRewardReferralAmount: calc.cashRewardReferralAmount,
             firstReferralBonus: calc.firstReferralBonus ?? false,
             firstReferralBonusAmount: calc.firstReferralBonusAmount ?? 0,
+            couponId: resolvedCoupon?.coupon.id ?? null,
+            couponCode: resolvedCoupon?.code ?? null,
             notificationStatus: 'PENDING',
             idempotencyKey: input.idempotencyKey,
             createdByAdminId: adminId,
           },
         });
+
+        // Mark a unique coupon code as redeemed atomically with the bill.
+        if (resolvedCoupon?.couponCodeRow) {
+          await tx.couponCode.update({
+            where: { id: resolvedCoupon.couponCodeRow.id },
+            data: { redeemedAt: new Date(), billId: created.id },
+          });
+        }
 
         // Points ledger: credited in the same transaction as the bill.
         const entries: Prisma.PointsEntryCreateManyInput[] = [];
@@ -1121,7 +1244,8 @@ export async function createBill(
         });
         // This referral completed the goal: tell the partner their special discount is waiting.
         // (Referral bills of one QR are serialized above, so the goal is crossed exactly once.)
-        if (!isDirect) {
+        // Coupon bills do not earn any referral rewards or count toward the referral goal.
+        if (!isDirect && !resolvedCoupon) {
           const progress = await referralProgress(tx, qr.partner.id, settings.referralRewardGoal);
           if (progress.successful === settings.referralRewardGoal) {
             notifications.push(

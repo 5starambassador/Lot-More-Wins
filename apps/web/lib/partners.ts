@@ -13,6 +13,7 @@ import { HttpError, signToken } from './auth';
 import { appDownloadLinks, getProgramSettings } from './settings';
 import { firstTimeWindowOpen } from './billing';
 import { referralProgress } from './referral-rewards';
+import { countPartnerRegistrationReferrals } from './registration-referrals';
 import { serializeOutlet } from './outlets';
 
 /**
@@ -195,7 +196,7 @@ export async function getPartnerHome(partnerId: string): Promise<PartnerHome> {
   const partner = await prisma.partner.findUnique({ where: { id: partnerId } });
   if (!partner) throw new HttpError(404, 'Partner account not found', 'PARTNER_NOT_FOUND');
 
-  const [settings, unreadNotifications, outlets, visited] = await Promise.all([
+  const [settings, unreadNotifications, outlets, visited, registrationReferrals] = await Promise.all([
     getProgramSettings(),
     prisma.notification.count({ where: { partnerId, readAt: null } }),
     prisma.outlet.findMany({
@@ -208,6 +209,7 @@ export async function getPartnerHome(partnerId: string): Promise<PartnerHome> {
       distinct: ['outletId'],
       select: { outletId: true },
     }),
+    countPartnerRegistrationReferrals(partnerId),
   ]);
   const visitedOutletIds = new Set(visited.map((b) => b.outletId));
   const shownOutlets = outlets.map((o) => serializeOutlet(o, settings, partner.category));
@@ -234,6 +236,7 @@ export async function getPartnerHome(partnerId: string): Promise<PartnerHome> {
       referralDiscount: settings.referralDiscount,
     },
     unreadNotifications,
+    registrationReferrals,
     appDownloadUrl: settings.appDownloadUrl,
     inviteImageUrl: settings.inviteImageUrl,
     homePopupEnabled: settings.homePopupEnabled,

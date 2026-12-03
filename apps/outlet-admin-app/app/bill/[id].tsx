@@ -54,6 +54,7 @@ export default function BillDetailScreen() {
         </Txt>
         <View style={styles.badges}>
           <Badge label={isReferral ? 'Referral QR' : 'Discount QR'} tone={isReferral ? 'muted' : 'gold'} />
+          {bill.couponCode && <Badge label={`Coupon · ${bill.couponCode}`} tone="gold" />}
           {bill.isFirstTime && <Badge label={isReferral ? "Customer's first visit" : 'First-time bonus'} />}
           {bill.referralRewardPercentage > 0 && <Badge label="Referral reward" />}
           {bill.birthdayBonusPercentage > 0 && <Badge label="Birthday bonus" />}

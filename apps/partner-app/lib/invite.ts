@@ -49,10 +49,17 @@ async function logoImage(): Promise<{ base64: string; mimeType: string }> {
   return { base64: await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 }), mimeType: 'image/png' };
 }
 
-export function inviteMessage(partnerName: string | null | undefined, downloadUrl: string | null | undefined): string {
+export function inviteMessage(
+  partnerName: string | null | undefined,
+  downloadUrl: string | null | undefined,
+  partnerCode?: string | null
+): string {
   const lines = [
     `${partnerName ? `${partnerName} invites you` : 'You are invited'} to Lot More Wins!`,
     'Welcome to the Lot More Partner app: get a special discount on your first purchase, save on every visit to our outlets, and earn reward points whenever you shop or refer family and friends.',
+    partnerCode
+      ? `While registering, select "Partner" under "Referred by" and enter my Partner ID: ${partnerCode}`
+      : null,
     downloadUrl ? `Download the app and join now: ${downloadUrl}` : null,
   ];
   return lines.filter(Boolean).join('\n\n');
@@ -77,12 +84,13 @@ export async function loadInviteImage(imageUrl: string | null | undefined): Prom
 }
 
 /**
- * Opens the share sheet with the welcome message, the app download link and the invite image.
- * Pass the preloaded image: on the web the share must start within the tap, before any
- * network wait. Resolves false when the sheet was dismissed.
+ * Opens the share sheet with the welcome message, the partner's profile code, the app download link
+ * and the invite image. Pass the preloaded image: on the web the share must start within the tap,
+ * before any network wait. Resolves false when the sheet was dismissed.
  */
 export async function shareInvite(options: {
   partnerName?: string | null;
+  partnerCode?: string | null;
   downloadUrl?: string | null;
   imageUrl?: string | null;
   image?: InviteImage;
@@ -91,7 +99,7 @@ export async function shareInvite(options: {
   return shareImage({
     ...image,
     fileName: FILE_NAME,
-    message: inviteMessage(options.partnerName, options.downloadUrl),
+    message: inviteMessage(options.partnerName, options.downloadUrl, options.partnerCode),
     title: 'Join Lot More Wins',
   });
 }

@@ -50,6 +50,7 @@ import type {
   DiwaliLeaderboard,
   DiwaliRegistrationLeaderboard,
   PartnerReferralHistory,
+  PartnerRegistrationReferralsPage,
   PartnerTransaction,
   PartnerTransactionsPage,
   PartnerTransactionsQuery,
@@ -94,6 +95,12 @@ import type {
   PayoutUploadPayload,
   PayoutUploadResult,
   PayoutUploadRecord,
+  OutletCouponRecord,
+  OutletCouponDetail,
+  CreateOutletCouponPayload,
+  UpdateOutletCouponPayload,
+  ValidateCouponPayload,
+  ValidatedCoupon,
 } from '@lotmorewins/types';
 
 export interface ApiClientConfig {
@@ -330,6 +337,11 @@ export class ApiClient {
     return this.get<ApiResponse<PartnerReferralHistory>>('/partner/referral-history', { params: { page, limit } });
   }
 
+  /** Totals and history of partners who registered naming this partner in "Referred by". */
+  public getPartnerRegistrationReferrals(page = 1, limit = 20): Promise<ApiResponse<PartnerRegistrationReferralsPage>> {
+    return this.get<ApiResponse<PartnerRegistrationReferralsPage>>('/partner/registration-referrals', { params: { page, limit } });
+  }
+
   public getPartnerNotifications(page = 1, limit = 30): Promise<ApiResponse<PartnerNotificationPage>> {
     return this.get<ApiResponse<PartnerNotificationPage>>('/partner/notifications', { params: { page, limit } });
   }
@@ -493,6 +505,41 @@ export class ApiClient {
     return this.get<ApiResponse<OutletOfferChangeRecord[]>>(`/admin/outlets/${encodeURIComponent(id)}/offer-changes`);
   }
 
+  // --- Outlet coupons (Super Admin) ------------------------------------------------------
+
+  public listAdminOutletCoupons(outletId: string): Promise<ApiResponse<OutletCouponRecord[]>> {
+    return this.get<ApiResponse<OutletCouponRecord[]>>(`/admin/outlets/${encodeURIComponent(outletId)}/coupons`);
+  }
+
+  public getAdminOutletCoupon(outletId: string, couponId: string): Promise<ApiResponse<OutletCouponDetail>> {
+    return this.get<ApiResponse<OutletCouponDetail>>(
+      `/admin/outlets/${encodeURIComponent(outletId)}/coupons/${encodeURIComponent(couponId)}`
+    );
+  }
+
+  public createAdminOutletCoupon(outletId: string, payload: CreateOutletCouponPayload): Promise<ApiResponse<OutletCouponRecord>> {
+    return this.post<ApiResponse<OutletCouponRecord>>(`/admin/outlets/${encodeURIComponent(outletId)}/coupons`, payload, {
+      timeoutMs: 30000,
+    });
+  }
+
+  public updateAdminOutletCoupon(
+    outletId: string,
+    couponId: string,
+    payload: UpdateOutletCouponPayload
+  ): Promise<ApiResponse<OutletCouponRecord>> {
+    return this.patch<ApiResponse<OutletCouponRecord>>(
+      `/admin/outlets/${encodeURIComponent(outletId)}/coupons/${encodeURIComponent(couponId)}`,
+      payload
+    );
+  }
+
+  public deleteAdminOutletCoupon(outletId: string, couponId: string): Promise<ApiResponse<{ deleted: boolean }>> {
+    return this.delete<ApiResponse<{ deleted: boolean }>>(
+      `/admin/outlets/${encodeURIComponent(outletId)}/coupons/${encodeURIComponent(couponId)}`
+    );
+  }
+
   // --- Finance: partner wallets and payouts (needs the finance page) ---------------------
 
   /** Wallet totals, per-partner balances and payouts for the filter; format=xlsx on the same route downloads the payout sheet. */
@@ -612,6 +659,32 @@ export class ApiClient {
     return this.post<ApiResponse<BillRecord>>(`/outlet/bills/${encodeURIComponent(id)}/notify`, undefined, {
       timeoutMs: 30000,
     });
+  }
+
+  // --- Outlet coupons (Outlet Admin app) -------------------------------------------------
+
+  public listOutletCoupons(): Promise<ApiResponse<OutletCouponRecord[]>> {
+    return this.get<ApiResponse<OutletCouponRecord[]>>('/outlet/coupons');
+  }
+
+  public getOutletCoupon(couponId: string): Promise<ApiResponse<OutletCouponDetail>> {
+    return this.get<ApiResponse<OutletCouponDetail>>(`/outlet/coupons/${encodeURIComponent(couponId)}`);
+  }
+
+  public createOutletCoupon(payload: CreateOutletCouponPayload): Promise<ApiResponse<OutletCouponRecord>> {
+    return this.post<ApiResponse<OutletCouponRecord>>('/outlet/coupons', payload, { timeoutMs: 30000 });
+  }
+
+  public updateOutletCoupon(couponId: string, payload: UpdateOutletCouponPayload): Promise<ApiResponse<OutletCouponRecord>> {
+    return this.patch<ApiResponse<OutletCouponRecord>>(`/outlet/coupons/${encodeURIComponent(couponId)}`, payload);
+  }
+
+  public deleteOutletCoupon(couponId: string): Promise<ApiResponse<{ deleted: boolean }>> {
+    return this.delete<ApiResponse<{ deleted: boolean }>>(`/outlet/coupons/${encodeURIComponent(couponId)}`);
+  }
+
+  public validateOutletCoupon(payload: ValidateCouponPayload): Promise<ApiResponse<ValidatedCoupon>> {
+    return this.post<ApiResponse<ValidatedCoupon>>('/outlet/coupons/validate', payload);
   }
 
   // ==========================================================================

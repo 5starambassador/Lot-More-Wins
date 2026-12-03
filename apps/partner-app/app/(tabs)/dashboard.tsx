@@ -212,7 +212,10 @@ export default function HomeScreen() {
 
         <Animated.View entering={FadeInDown.delay(260).duration(400)} style={styles.extras}>
           <HomeStats home={home.data} wallet={wallet.data} />
-          <InviteCard partnerName={partner?.name} downloadUrl={home.data?.appDownloadUrl} imageUrl={home.data?.inviteImageUrl} />
+          <InviteCard
+            registrationCount={home.data?.registrationReferrals}
+            onPress={() => router.push('/invite-referrals')}
+          />
         </Animated.View>
       </Screen>
 

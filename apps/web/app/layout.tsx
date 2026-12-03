@@ -11,7 +11,7 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
-  title: { default: 'Lot More Wins — Super Admin', template: '%s · Lot More Wins Admin' },
+  title: { default: 'Lot More Wins Super Admin', template: '%s · Lot More Wins Admin' },
   description: 'Administration console for the Lot More Wins partner, outlet and rewards programme',
 };
 

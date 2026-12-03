@@ -876,9 +876,11 @@ export interface BillPreviewPayload {
   customer?: ReferredCustomerInput;
   /**
    * FIXED-discount outlets: the ₹ discount the Outlet Admin chose for this bill (0 up to the slab).
-   * Left out, the bill gets the full slab. Ignored at PERCENTAGE outlets and on redeem QRs.
+   * Left out, the bill gets the full slab. Ignored at PERCENTAGE outlets, on redeem QRs and when a coupon is applied.
    */
   flatDiscount?: number;
+  /** Optional outlet coupon code to apply. Replaces regular discounts and zeroes all rewards/points. */
+  couponCode?: string;
 }
 
 export interface BillCreatePayload extends BillPreviewPayload {
@@ -954,6 +956,10 @@ export interface BillCalculation {
   /** WALLET_REDEEM only: the outlet's maximum wallet redemption this bill was held to. Missing from older servers. */
   walletRedeemCapType?: DiscountType;
   walletRedeemCapValue?: number;
+  /** Applied outlet coupon code, if any. Coupon bills credit no points or cashback. */
+  couponCode?: string | null;
+  /** Name of the applied coupon, when available. */
+  couponName?: string | null;
   /** Pricing version: the later of the programme settings and the outlet's offer settings versions. */
   settingsVersion: string;
   /** The outlet's offer settings version used. */
@@ -1204,6 +1210,30 @@ export interface PartnerReferralHistory {
   meta: PaginationMeta;
 }
 
+/** A partner who registered naming this partner in the "Referred by" field. */
+export interface PartnerRegistrationReferral {
+  id: ID;
+  partnerCode: string;
+  name: string;
+  /** Masked contact details (same privacy rule as referral history). */
+  mobile: string | null;
+  email: string | null;
+  city: string | null;
+  state: string | null;
+  createdAt: string;
+}
+
+export interface PartnerRegistrationReferralsPage {
+  summary: {
+    /** Total active partners who registered using this partner's ID. */
+    totalRegistrations: number;
+    /** Active partners who registered using this partner's ID during the current IST month. */
+    thisMonthRegistrations: number;
+  };
+  registrations: PartnerRegistrationReferral[];
+  meta: PaginationMeta;
+}
+
 export interface PartnerTransactionsQuery {
   type?: PartnerTransactionFilter;
   /** Inclusive IST calendar dates, YYYY-MM-DD. */
@@ -1403,6 +1433,8 @@ export interface PartnerHome {
     referralDiscount: number;
   };
   unreadNotifications: number;
+  /** Total active partners who registered using this partner's Partner ID. Missing from older servers. */
+  registrationReferrals?: number;
   /** Partner app download link shared with the referral QR. */
   appDownloadUrl: string | null;
   /** Image the Super Admin chose for the invite message. null = attach the app logo. */
@@ -2092,4 +2124,106 @@ export interface PartnerLoginOtpResponse {
 export interface PartnerLoginPayload {
   identifier: string;
   otp: string;
+}
+
+// ============================================================================
+// Outlet Coupons
+// ============================================================================
+
+export type CouponType = 'SINGLE' | 'UNIQUE_SERIAL' | 'UNIQUE_RANDOM';
+
+export interface OutletCouponRecord {
+  id: ID;
+  outletId: ID;
+  name: string;
+  type: CouponType;
+  /** SINGLE: the reusable uppercase code. Null for UNIQUE_* coupons. */
+  code: string | null;
+  /** UNIQUE_*: denoting tag in LMW-<TAG>-... */
+  tag: string | null;
+  serialStart: number | null;
+  serialEnd: number | null;
+  serialWidth: number | null;
+  randomLength: number | null;
+  quantity: number | null;
+  discountType: DiscountType;
+  discountValue: number;
+  minBillAmount: number;
+  /** YYYY-MM-DD (inclusive, IST). */
+  validTill: string;
+  isActive: boolean;
+  /** True when validTill (IST) is in the past. */
+  isExpired: boolean;
+  /** Total codes in the batch (1 for SINGLE, serial/random count for UNIQUE_*). */
+  totalCodes: number;
+  /** Number of times redeemed (bill count for SINGLE, redeemed codes count for UNIQUE_*). */
+  redeemedCount: number;
+  /** Human-readable summary, e.g. "WELCOME10", "LMW-HEL-001 – LMW-HEL-150", or "LMW-VIP-****** × 50". */
+  codeSummary: string;
+  createdByType: 'SUPER_ADMIN' | 'OUTLET_ADMIN';
+  createdByEmail: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CouponCodeItem {
+  id: ID;
+  code: string;
+  redeemedAt: string | null;
+  billId: ID | null;
+  billNumber: string | null;
+}
+
+export interface OutletCouponDetail extends OutletCouponRecord {
+  codes: CouponCodeItem[];
+}
+
+export interface CreateOutletCouponPayload {
+  name: string;
+  type: CouponType;
+  /** Required when type === 'SINGLE'. */
+  code?: string;
+  /** Required when type === 'UNIQUE_SERIAL' or 'UNIQUE_RANDOM'. */
+  tag?: string;
+  /** Required when type === 'UNIQUE_SERIAL'. */
+  serialStart?: number;
+  serialEnd?: number;
+  serialWidth?: number;
+  /** Required when type === 'UNIQUE_RANDOM' (4..8 characters). */
+  randomLength?: number;
+  quantity?: number;
+  discountType: DiscountType;
+  discountValue: number;
+  minBillAmount?: number;
+  /** YYYY-MM-DD */
+  validTill: string;
+  isActive?: boolean;
+}
+
+export interface UpdateOutletCouponPayload {
+  name?: string;
+  /** SINGLE coupons only. */
+  code?: string;
+  discountType?: DiscountType;
+  discountValue?: number;
+  minBillAmount?: number;
+  /** YYYY-MM-DD */
+  validTill?: string;
+  isActive?: boolean;
+}
+
+export interface ValidateCouponPayload {
+  code: string;
+  billAmount?: number;
+}
+
+export interface ValidatedCoupon {
+  couponId: ID;
+  code: string;
+  name: string;
+  type: CouponType;
+  discountType: DiscountType;
+  discountValue: number;
+  minBillAmount: number;
+  validTill: string;
 }

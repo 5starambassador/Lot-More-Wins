@@ -5,7 +5,7 @@ import { createBill } from '@/lib/billing';
 import { createRedeemBill, isRedeemInput } from '@/lib/redemptions';
 import { trySendBillNotification } from '@/lib/bill-notifications';
 import { pushBillNotifications } from '@/lib/partner-notifications';
-import { handleRouteError, ok, readJson, validationError } from '@/lib/api-response';
+import { fail, handleRouteError, ok, readJson, validationError } from '@/lib/api-response';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +23,11 @@ export async function POST(req: NextRequest) {
     const parsed = billCreateSchema.safeParse(await readJson(req));
     if (!parsed.success) return validationError(parsed.error);
 
-    const create = isRedeemInput(parsed.data.qrCode) ? createRedeemBill : createBill;
+    const isRedeem = isRedeemInput(parsed.data.qrCode);
+    if (isRedeem && parsed.data.couponCode) {
+      return fail(400, 'Coupons cannot be applied on wallet redemption bills', 'COUPON_NOT_ALLOWED_ON_REDEEM');
+    }
+    const create = isRedeem ? createRedeemBill : createBill;
     const result = await create(outlet, adminId, parsed.data);
     if (!result.replayed) {
       const [bill] = await Promise.all([trySendBillNotification(result.bill), pushBillNotifications(result.bill.id)]);

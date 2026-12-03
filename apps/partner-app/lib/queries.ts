@@ -70,6 +70,16 @@ export function useReferralHistory() {
   });
 }
 
+/** Partner registration referrals (friends who signed up using this partner's Partner ID), paginated. */
+export function useRegistrationReferrals() {
+  return useInfiniteQuery({
+    queryKey: ['home', 'registration-referrals'],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => (await apiClient.getPartnerRegistrationReferrals(pageParam)).data,
+    getNextPageParam: (last) => (last.meta.hasNextPage ? last.meta.page + 1 : undefined),
+  });
+}
+
 /** Public outlet names for the registration "Referred by" list (no session yet). */
 export function useOutletOptions(enabled = true) {
   return useQuery({

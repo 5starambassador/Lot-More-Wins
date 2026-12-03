@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ApiClientError } from '@lotmorewins/api-client';
 import { MAX_BILL_REDUCTION_PERCENT, billAmountSchema } from '@lotmorewins/validation';
-import type { BillCalculation, BillRecord, ReferredCustomerInput, ScanResult } from '@lotmorewins/types';
+import type { BillCalculation, BillRecord, ReferredCustomerInput, ScanResult, ValidatedCoupon } from '@lotmorewins/types';
 import * as Haptics from '../../lib/haptics';
 import { Button, Divider, Field, IconMark, InfoRow, Notice, Panel, Txt } from '../ui';
 import apiClient, { describeError, errorCode, isAuthError } from '../../lib/api';
@@ -75,6 +75,7 @@ function RedeemBreakdown({ calc }: { calc: BillCalculation | BillRecord }) {
 
 /** Which slab the bill's discount came from. */
 function offerLabel(calc: BillCalculation | BillRecord): string {
+  if (calc.couponCode) return `Coupon (${calc.couponCode})`;
   if (calc.transactionType === 'REFERRAL') return 'Referral offer';
   return calc.isFirstTime ? 'First bill offer' : 'Repeat bill offer';
 }
@@ -92,7 +93,7 @@ export function Breakdown({ calc }: { calc: BillCalculation | BillRecord }) {
     <View>
       <InfoRow label="Subtotal" value={formatINR(calc.billAmount)} />
       <View style={styles.offerRow}>
-        <Ionicons name="pricetag" size={14} color={colors.gold} />
+        <Ionicons name={calc.couponCode ? 'ticket' : 'pricetag'} size={14} color={colors.gold} />
         <Txt variant="smallMedium" tone="gold" style={styles.offerLabel}>
           {offerLabel(calc)} ({calc.discountType === 'FIXED' ? 'flat' : `${formatPercent(calc.discountPercentage)} OFF`})
         </Txt>
@@ -100,9 +101,14 @@ export function Breakdown({ calc }: { calc: BillCalculation | BillRecord }) {
           − {formatINR(calc.discountAmount)}
         </Txt>
       </View>
+      {calc.couponCode ? (
+        <Txt variant="caption" tone="muted">
+          Coupon applied · No purchase points, cashback or referral rewards credited.
+        </Txt>
+      ) : null}
       {calc.belowMinimumBill ? (
         <Txt variant="caption" tone="muted">
-          Below this outlet's {formatINR(calc.minBillAmount ?? 0)} minimum bill: no discount
+          Below this outlet&apos;s {formatINR(calc.minBillAmount ?? 0)} minimum bill: no discount
         </Txt>
       ) : null}
       {reward && (
@@ -176,12 +182,23 @@ export function AmountStep({
   // FIXED outlets: the ₹ discount picked for this bill; starts at the full slab.
   const [discountText, setDiscountText] = useState(() => String(scan.flatDiscountCap ?? 0));
   const [preview, setPreview] = useState<BillCalculation | null>(null);
-  // The amount and discount the shown preview was calculated for.
-  const [previewFor, setPreviewFor] = useState<{ amount: number; discount: number | undefined } | null>(null);
+  // The amount, discount and coupon the shown preview was calculated for.
+  const [previewFor, setPreviewFor] = useState<{
+    amount: number;
+    discount: number | undefined;
+    couponCode: string | null;
+  } | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Coupon state: inline input opened by the underlined "Apply coupon" button.
+  const [couponBoxOpen, setCouponBoxOpen] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [appliedCoupon, setAppliedCoupon] = useState<ValidatedCoupon | null>(null);
 
   // One key per calculated bill; retries of the same bill reuse it so the server de-duplicates.
   const idempotencyKey = useRef<string | null>(null);
@@ -192,28 +209,67 @@ export function AmountStep({
   const maxDiscount = maxFlatDiscount(scan, validAmount ? amount : null);
   // Under the outlet's minimum bill there is no discount, so there is nothing to pick.
   const minBill = scan.minBillAmount ?? 0;
-  const belowMinimum = minBill > 0 && validAmount && amount < minBill;
-  const flatDiscount = isFixed ? (discountText === '' ? 0 : Number(discountText)) : undefined;
+  const belowMinimum = !appliedCoupon && minBill > 0 && validAmount && amount < minBill;
+  const belowCouponMinimum = !!appliedCoupon && appliedCoupon.minBillAmount > 0 && validAmount && amount < appliedCoupon.minBillAmount;
+  const flatDiscount = isFixed && !appliedCoupon ? (discountText === '' ? 0 : Number(discountText)) : undefined;
   const discountError =
-    isFixed && flatDiscount !== undefined && flatDiscount > maxDiscount
+    isFixed && !appliedCoupon && flatDiscount !== undefined && flatDiscount > maxDiscount
       ? validAmount && maxDiscount < (scan.flatDiscountCap ?? 0)
         ? `Up to ${formatINR(maxDiscount)} on this bill (half the bill)`
         : `Up to ${formatINR(maxDiscount)} at this outlet`
       : null;
+  const appliedCode = appliedCoupon?.code ?? null;
   const previewMatches =
     !!preview &&
     validAmount &&
     !discountError &&
+    !belowCouponMinimum &&
     !!previewFor &&
     previewFor.amount === Number(amount.toFixed(2)) &&
-    previewFor.discount === flatDiscount;
+    previewFor.discount === flatDiscount &&
+    previewFor.couponCode === appliedCode;
 
-  // Live, debounced server preview as the amount is typed (the phone never calculates).
+  const applyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      setCouponError('Enter a coupon code');
+      return;
+    }
+    setValidatingCoupon(true);
+    setCouponError(null);
+    try {
+      const res = await apiClient.validateOutletCoupon({
+        code,
+        ...(validAmount ? { billAmount: Number(amount.toFixed(2)) } : {}),
+      });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setAppliedCoupon(res.data);
+      setCouponBoxOpen(false);
+      setCouponInput('');
+      setCouponError(null);
+      setError(null);
+    } catch (err) {
+      if (isAuthError(err)) return onSignedOut();
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      setCouponError(describeError(err, 'Invalid coupon code'));
+    } finally {
+      setValidatingCoupon(false);
+    }
+  };
+
+  const removeCoupon = () => {
+    Haptics.selectionAsync();
+    setAppliedCoupon(null);
+    setCouponError(null);
+    setError(null);
+  };
+
+  // Live, debounced server preview as the amount or coupon changes (the phone never calculates).
   useEffect(() => {
     setPreview(null);
     setPreviewFor(null);
     idempotencyKey.current = null;
-    if (discountError) return;
+    if (discountError || belowCouponMinimum) return;
     if (!amountText) {
       setAmountError(null);
       return;
@@ -233,10 +289,11 @@ export function AmountStep({
           billAmount: parsed.data,
           customer,
           ...(flatDiscount !== undefined && { flatDiscount }),
+          ...(appliedCode ? { couponCode: appliedCode } : {}),
         });
         if (seq !== requestSeq.current) return;
         setPreview(res.data);
-        setPreviewFor({ amount: Number(parsed.data.toFixed(2)), discount: flatDiscount });
+        setPreviewFor({ amount: Number(parsed.data.toFixed(2)), discount: flatDiscount, couponCode: appliedCode });
         idempotencyKey.current = newIdempotencyKey();
         setError(null);
       } catch (err) {
@@ -249,7 +306,7 @@ export function AmountStep({
     }, PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [amountText, discountText, discountError, qrCode, customer]);
+  }, [amountText, discountText, discountError, belowCouponMinimum, appliedCode, qrCode, customer]);
 
   const complete = async () => {
     if (!preview || !previewMatches || !idempotencyKey.current || submitting) return;
@@ -264,6 +321,7 @@ export function AmountStep({
         idempotencyKey: idempotencyKey.current,
         settingsVersion: preview.settingsVersion,
         ...(flatDiscount !== undefined && { flatDiscount }),
+        ...(appliedCode ? { couponCode: appliedCode } : {}),
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onCompleted(res.data.bill, res.data.replayed);
@@ -329,7 +387,115 @@ export function AmountStep({
         <Notice tone="warning" message={`This bill is under the outlet's ${formatINR(minBill)} minimum, so it gets no discount.`} />
       )}
 
-      {isFixed && !belowMinimum && (
+      {/* Apply coupon underline button / inline input / applied coupon pill */}
+      {!appliedCoupon ? (
+        <View style={styles.couponSection}>
+          {!couponBoxOpen ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Apply coupon"
+              disabled={submitting}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setCouponBoxOpen(true);
+                setCouponError(null);
+              }}
+              hitSlop={8}
+              style={styles.applyCouponBtn}
+            >
+              <Ionicons name="ticket-outline" size={16} color={colors.gold} />
+              <Txt variant="smallMedium" tone="gold" style={styles.applyCouponText}>
+                Apply coupon
+              </Txt>
+            </Pressable>
+          ) : (
+            <Panel style={styles.couponBox}>
+              <View style={styles.couponBoxHeader}>
+                <Txt variant="smallMedium" tone="gold">
+                  Apply coupon code
+                </Txt>
+                <Pressable
+                  onPress={() => {
+                    setCouponBoxOpen(false);
+                    setCouponInput('');
+                    setCouponError(null);
+                  }}
+                  disabled={validatingCoupon}
+                  hitSlop={8}
+                >
+                  <Ionicons name="close" size={18} color={colors.textMuted} />
+                </Pressable>
+              </View>
+              <View style={styles.couponInputRow}>
+                <TextInput
+                  value={couponInput}
+                  onChangeText={(t) => {
+                    setCouponInput(t.toUpperCase());
+                    if (couponError) setCouponError(null);
+                  }}
+                  placeholder="Enter code (e.g. LMW-HEL-001)"
+                  placeholderTextColor={colors.textMuted}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  autoFocus
+                  editable={!validatingCoupon && !submitting}
+                  returnKeyType="done"
+                  onSubmitEditing={applyCoupon}
+                  style={[styles.couponInput, !!couponError && styles.couponInputError]}
+                />
+                <Button
+                  label="Apply"
+                  compact
+                  loading={validatingCoupon}
+                  disabled={!couponInput.trim() || submitting}
+                  onPress={applyCoupon}
+                />
+              </View>
+              {couponError ? (
+                <Txt variant="caption" tone="danger" style={{ marginTop: 6 }}>
+                  {couponError}
+                </Txt>
+              ) : (
+                <Txt variant="caption" tone="muted" style={{ marginTop: 6 }}>
+                  Coupon replaces the regular discount. No points or cashback will be credited.
+                </Txt>
+              )}
+            </Panel>
+          )}
+        </View>
+      ) : (
+        <Panel accent style={styles.appliedCouponCard}>
+          <View style={styles.appliedCouponRow}>
+            <Ionicons name="ticket" size={18} color={colors.gold} />
+            <View style={styles.flex}>
+              <Txt variant="bodyMedium" tone="gold">
+                {appliedCoupon.code}
+              </Txt>
+              <Txt variant="caption" tone="secondary">
+                {appliedCoupon.name} ·{' '}
+                {appliedCoupon.discountType === 'FIXED'
+                  ? `${formatINR(appliedCoupon.discountValue)} flat off`
+                  : `${formatPercent(appliedCoupon.discountValue)} off`}
+                {appliedCoupon.minBillAmount > 0 ? ` · Min ${formatINR(appliedCoupon.minBillAmount)}` : ''}
+              </Txt>
+            </View>
+            <Pressable onPress={removeCoupon} disabled={submitting} hitSlop={8}>
+              <Txt variant="smallMedium" tone="danger" style={styles.removeCouponText}>
+                Remove
+              </Txt>
+            </Pressable>
+          </View>
+        </Panel>
+      )}
+
+      {belowCouponMinimum && appliedCoupon && (
+        <Notice
+          tone="warning"
+          message={`Minimum bill of ${formatINR(appliedCoupon.minBillAmount)} is required for coupon ${appliedCoupon.code}.`}
+        />
+      )}
+
+      {isFixed && !belowMinimum && !appliedCoupon && (
         <View style={styles.flatBlock}>
           <Field
             label="Discount for this bill"
@@ -435,4 +601,37 @@ const styles = StyleSheet.create({
   netValue: { flexShrink: 1, fontFamily: fonts.bold, fontSize: 26, lineHeight: 34, color: colors.gold },
   ratio: { marginTop: space.xxs },
   cancel: { marginTop: space.xs },
+  couponSection: { marginTop: -space.xs, marginBottom: space.lg },
+  applyCouponBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    paddingVertical: 4,
+  },
+  applyCouponText: { textDecorationLine: 'underline' },
+  couponBox: { paddingVertical: space.sm },
+  couponBoxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: space.xs,
+  },
+  couponInputRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  couponInput: {
+    flex: 1,
+    height: 44,
+    paddingHorizontal: space.sm,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
+    backgroundColor: colors.maroonSoft,
+    color: colors.text,
+    fontFamily: fonts.medium,
+    fontSize: 14,
+  },
+  couponInputError: { borderColor: colors.danger },
+  appliedCouponCard: { marginTop: -space.xs, marginBottom: space.lg, paddingVertical: space.sm },
+  appliedCouponRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  removeCouponText: { textDecorationLine: 'underline' },
 });

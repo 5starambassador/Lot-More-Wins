@@ -20,7 +20,8 @@ export interface ReferralProgress {
 
 export async function referralProgress(db: Db, partnerId: string, goal: number): Promise<ReferralProgress> {
   const [total, used] = await Promise.all([
-    db.bill.count({ where: { referrerPartnerId: partnerId, transactionType: 'REFERRAL' } }),
+    // Coupon bills earn no referral rewards and do not count toward the referral goal.
+    db.bill.count({ where: { referrerPartnerId: partnerId, transactionType: 'REFERRAL', couponCode: null } }),
     db.bill.aggregate({
       where: { partnerId, referralRewardReferrals: { gt: 0 } },
       _sum: { referralRewardReferrals: true },

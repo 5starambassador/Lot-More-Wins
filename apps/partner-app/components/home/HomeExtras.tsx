@@ -1,9 +1,7 @@
-import { useState, type ComponentProps } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { type ComponentProps } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { PartnerHome, PartnerWallet } from '@lotmorewins/types';
-import { useQuery } from '@tanstack/react-query';
-import { loadInviteImage, shareInvite } from '../../lib/invite';
 import { formatINR, formatPercent, formatPoints } from '../../lib/format';
 import { walletFormat } from '../../lib/wallet-display';
 import { colors, fonts, radius, space } from '../../theme/tokens';
@@ -61,50 +59,29 @@ export function HomeStats({ home, wallet }: { home: PartnerHome | undefined; wal
   );
 }
 
-/** Invite family and friends: shares a welcome message, the app download link and the invite image set by the Super Admin. */
+/** Invite family and friends: opens the Invite & partner registration referrals page. */
 export function InviteCard({
-  partnerName,
-  downloadUrl,
-  imageUrl,
+  registrationCount,
+  onPress,
 }: {
-  partnerName: string | null | undefined;
-  downloadUrl: string | null | undefined;
-  imageUrl: string | null | undefined;
+  registrationCount?: number;
+  onPress: () => void;
 }) {
-  const [sharing, setSharing] = useState(false);
-  // Loaded ahead of the tap: browsers only share a file during the tap itself.
-  const image = useQuery({
-    queryKey: ['invite-image', imageUrl ?? null],
-    queryFn: () => loadInviteImage(imageUrl),
-    enabled: imageUrl !== undefined,
-    staleTime: Infinity,
-  });
-
-  const invite = async () => {
-    if (sharing) return;
-    setSharing(true);
-    try {
-      await shareInvite({ partnerName, downloadUrl, imageUrl, image: image.data });
-    } catch {
-      // The share sheet was unavailable or closed; nothing to report.
-    } finally {
-      setSharing(false);
-    }
-  };
-
   return (
-    <Glass onPress={invite} accessibilityLabel="Invite family and friends" rounded={radius.lg} style={styles.invite}>
+    <Glass onPress={onPress} accessibilityLabel="Invite family and friends" rounded={radius.lg} style={styles.invite}>
       <View style={styles.inviteIcon}>
         <Ionicons name="heart" size={20} color={colors.gold} />
       </View>
       <View style={styles.flex}>
         <Txt variant="bodyMedium">Invite family &amp; friends</Txt>
         <Txt variant="small" tone="secondary">
-          Share the Lot More Partner app so they can save and earn rewards too.
+          {registrationCount && registrationCount > 0
+            ? `${registrationCount.toLocaleString('en-IN')} ${registrationCount === 1 ? 'partner joined' : 'partners joined'} with your Partner ID. Tap to view & share.`
+            : 'Share the Lot More Partner app and track friends who register with your Partner ID.'}
         </Txt>
       </View>
       <View style={styles.share}>
-        {sharing ? <ActivityIndicator size="small" color={colors.textOnGold} /> : <Ionicons name="share-social" size={18} color={colors.textOnGold} />}
+        <Ionicons name="arrow-forward" size={18} color={colors.textOnGold} />
       </View>
     </Glass>
   );

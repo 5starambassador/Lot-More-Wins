@@ -683,6 +683,14 @@ export const billPreviewSchema = z
     customer: referredCustomerSchema.optional(),
     /** FIXED-discount outlets: the ₹ discount picked for this bill; the server caps it. */
     flatDiscount: flatDiscountSchema.optional(),
+    /** Optional outlet coupon code to apply. */
+    couponCode: z
+      .string()
+      .trim()
+      .min(1, 'Enter a coupon code')
+      .max(40, 'Coupon code is too long')
+      .transform((v) => v.toUpperCase())
+      .optional(),
   })
   .strict();
 
@@ -984,5 +992,151 @@ export const pushTokenSchema = z
 export const redeemQrCreateSchema = z
   .object({
     outletId: z.string().uuid('Choose an outlet to redeem at').optional(),
+  })
+  .strict();
+
+// ============================================================================
+// Outlet Coupons
+// ============================================================================
+
+export const COUPON_TYPES = ['SINGLE', 'UNIQUE_SERIAL', 'UNIQUE_RANDOM'] as const;
+export const MAX_COUPON_BATCH_SIZE = 2000;
+export const MIN_COUPON_RANDOM_LENGTH = 4;
+export const MAX_COUPON_RANDOM_LENGTH = 8;
+
+export const couponNameSchema = z.string().trim().min(2, 'Coupon name must be at least 2 characters').max(100, 'Coupon name is too long');
+
+export const couponSingleCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .min(3, 'Coupon code must be at least 3 characters')
+  .max(40, 'Coupon code can be at most 40 characters')
+  .regex(/^[A-Z0-9-]+$/, 'Coupon code can contain only letters, numbers and hyphens');
+
+export const couponTagSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .min(1, 'Enter the coupon denoting code (e.g. HEL)')
+  .max(12, 'Denoting code can be at most 12 characters')
+  .regex(/^[A-Z0-9]+$/, 'Denoting code can contain only letters and numbers');
+
+export const couponDiscountValueSchema = z
+  .number({ invalid_type_error: 'Discount value must be a number' })
+  .finite()
+  .positive('Discount value must be greater than 0')
+  .max(MAX_FLAT_DISCOUNT_RUPEES, `Discount value cannot exceed ₹${MAX_FLAT_DISCOUNT_RUPEES}`)
+  .refine(hasAtMostTwoDecimals, 'Discount value can have at most 2 decimal places');
+
+export const couponValidTillSchema = adminDateSchema;
+
+export const couponCreateSchema = z
+  .object({
+    name: couponNameSchema,
+    type: z.enum(COUPON_TYPES, {
+      errorMap: () => ({ message: 'Coupon type must be SINGLE, UNIQUE_SERIAL or UNIQUE_RANDOM' }),
+    }),
+    code: couponSingleCodeSchema.optional(),
+    tag: couponTagSchema.optional(),
+    serialStart: z.number({ invalid_type_error: 'Start number must be a number' }).int('Start number must be a whole number').min(1, 'Start number must be at least 1').max(99999999).optional(),
+    serialEnd: z.number({ invalid_type_error: 'End number must be a number' }).int('End number must be a whole number').min(1, 'End number must be at least 1').max(99999999).optional(),
+    serialWidth: z.number({ invalid_type_error: 'Digit length must be a number' }).int().min(1).max(8).optional(),
+    randomLength: z
+      .number({ invalid_type_error: 'Random code length must be a number' })
+      .int('Random code length must be a whole number')
+      .min(MIN_COUPON_RANDOM_LENGTH, `Random code length must be at least ${MIN_COUPON_RANDOM_LENGTH}`)
+      .max(MAX_COUPON_RANDOM_LENGTH, `Random code length can be at most ${MAX_COUPON_RANDOM_LENGTH}`)
+      .optional(),
+    quantity: z
+      .number({ invalid_type_error: 'Quantity must be a number' })
+      .int('Quantity must be a whole number')
+      .min(1, 'Generate at least 1 coupon')
+      .max(MAX_COUPON_BATCH_SIZE, `At most ${MAX_COUPON_BATCH_SIZE} unique codes can be generated at once`)
+      .optional(),
+    discountType: discountTypeSchema,
+    discountValue: couponDiscountValueSchema,
+    minBillAmount: minBillAmountSchema.default(0),
+    validTill: couponValidTillSchema,
+    isActive: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.discountType === 'PERCENTAGE' && v.discountValue > 100) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['discountValue'],
+        message: 'Percentage discount cannot exceed 100%',
+      });
+    }
+    if (v.type === 'SINGLE') {
+      if (!v.code) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['code'], message: 'Enter a coupon code' });
+      }
+    } else if (v.type === 'UNIQUE_SERIAL') {
+      if (!v.tag) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['tag'], message: 'Enter the coupon denoting code (e.g. HEL)' });
+      }
+      if (v.serialStart === undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['serialStart'], message: 'Enter the starting serial number' });
+      }
+      if (v.serialEnd === undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['serialEnd'], message: 'Enter the ending serial number' });
+      }
+      if (v.serialStart !== undefined && v.serialEnd !== undefined) {
+        if (v.serialEnd < v.serialStart) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['serialEnd'], message: 'Ending number cannot be less than starting number' });
+        } else if (v.serialEnd - v.serialStart + 1 > MAX_COUPON_BATCH_SIZE) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['serialEnd'],
+            message: `Serial range can generate at most ${MAX_COUPON_BATCH_SIZE} codes at once`,
+          });
+        }
+      }
+    } else if (v.type === 'UNIQUE_RANDOM') {
+      if (!v.tag) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['tag'], message: 'Enter the coupon denoting code (e.g. HEL)' });
+      }
+      if (v.randomLength === undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['randomLength'], message: 'Choose random code length (4 to 8)' });
+      }
+      if (v.quantity === undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['quantity'], message: 'Enter how many unique codes to generate' });
+      }
+    }
+  });
+
+export const couponUpdateSchema = z
+  .object({
+    name: couponNameSchema,
+    code: couponSingleCodeSchema,
+    discountType: discountTypeSchema,
+    discountValue: couponDiscountValueSchema,
+    minBillAmount: minBillAmountSchema,
+    validTill: couponValidTillSchema,
+    isActive: z.boolean(),
+  })
+  .partial()
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.discountType === 'PERCENTAGE' && v.discountValue !== undefined && v.discountValue > 100) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['discountValue'],
+        message: 'Percentage discount cannot exceed 100%',
+      });
+    }
+  });
+
+export const couponValidateSchema = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .min(1, 'Enter a coupon code')
+      .max(40, 'Coupon code is too long')
+      .transform((v) => v.toUpperCase()),
+    billAmount: billAmountSchema.optional(),
   })
   .strict();

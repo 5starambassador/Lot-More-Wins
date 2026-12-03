@@ -3,7 +3,7 @@ import { billPreviewSchema } from '@lotmorewins/validation';
 import { requireOutletAdmin } from '@/lib/auth';
 import { previewBill } from '@/lib/billing';
 import { isRedeemInput, previewRedeemBill } from '@/lib/redemptions';
-import { handleRouteError, ok, readJson, validationError } from '@/lib/api-response';
+import { fail, handleRouteError, ok, readJson, validationError } from '@/lib/api-response';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +16,11 @@ export async function POST(req: NextRequest) {
     const { outlet } = await requireOutletAdmin(req);
     const parsed = billPreviewSchema.safeParse(await readJson(req));
     if (!parsed.success) return validationError(parsed.error);
-    const preview = isRedeemInput(parsed.data.qrCode) ? previewRedeemBill : previewBill;
+    const isRedeem = isRedeemInput(parsed.data.qrCode);
+    if (isRedeem && parsed.data.couponCode) {
+      return fail(400, 'Coupons cannot be applied on wallet redemption bills', 'COUPON_NOT_ALLOWED_ON_REDEEM');
+    }
+    const preview = isRedeem ? previewRedeemBill : previewBill;
     return ok(await preview(outlet, parsed.data));
   } catch (error) {
     return handleRouteError(error, 'POST /api/outlet/bills/preview');

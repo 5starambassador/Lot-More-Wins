@@ -136,9 +136,18 @@ export async function deleteBill(id: string): Promise<BillDeletionResult> {
         billNumber: true,
         pointEntries: { select: { partnerId: true, redeemedPoints: true } },
         redemption: { select: { id: true, partnerId: true, points: true } },
+        redeemedCode: { select: { id: true } },
       },
     });
     if (!bill) throw new HttpError(404, 'Transaction not found', 'NOT_FOUND');
+
+    // Release a unique coupon code if this deleted bill had redeemed it.
+    if (bill.redeemedCode) {
+      await tx.couponCode.update({
+        where: { id: bill.redeemedCode.id },
+        data: { redeemedAt: null, billId: null },
+      });
+    }
 
     // Points of this bill already spent, per wallet.
     const spent = new Map<string, Prisma.Decimal>();

@@ -44,6 +44,7 @@ function BillRow({ bill, range, onPress }: { bill: BillRecord; range: BillHistor
           {range === 'today' ? formatTime(bill.createdAt) : formatDateTime(bill.createdAt)}
         </Txt>
         <View style={styles.badges}>
+          {bill.couponCode && <Badge label={`Coupon · ${bill.couponCode}`} tone="gold" />}
           {bill.isFirstTime && !isReferral && <Badge label="First-time bonus" />}
           {bill.gstAmount > 0 && <Badge label={`GST ${formatINR(bill.gstAmount)}`} tone="muted" />}
           <Badge label={message.label} tone={message.tone} />

@@ -45,10 +45,14 @@ type CashEntryInput = { type: 'PURCHASE' | 'REFERRAL'; amount: number; partnerId
  */
 export function billBreakdownText(
   calc: Pick<BillCalculation, 'billAmount' | 'discountPercentage' | 'discountAmount' | 'gstPercentage' | 'gstAmount' | 'finalAmount'> &
-    Partial<Pick<BillCalculation, 'walletRedeemAmount' | 'serviceChargeAmount'>>
+    Partial<Pick<BillCalculation, 'walletRedeemAmount' | 'serviceChargeAmount' | 'couponCode'>>
 ): string {
   const discount =
-    calc.discountAmount > 0 ? ` − ${formatRupees(calc.discountAmount)} discount (${formatPercent(calc.discountPercentage)})` : '';
+    calc.discountAmount > 0
+      ? calc.couponCode
+        ? ` − ${formatRupees(calc.discountAmount)} coupon (${calc.couponCode})`
+        : ` − ${formatRupees(calc.discountAmount)} discount (${formatPercent(calc.discountPercentage)})`
+      : '';
   const service = calc.serviceChargeAmount ? ` + ${formatRupees(calc.serviceChargeAmount)} service charge` : '';
   const gst = calc.gstAmount > 0 ? ` + ${formatRupees(calc.gstAmount)} GST (${formatPercent(calc.gstPercentage)})` : '';
   const wallet = calc.walletRedeemAmount ? ` − ${formatRupees(calc.walletRedeemAmount)} from wallet` : '';

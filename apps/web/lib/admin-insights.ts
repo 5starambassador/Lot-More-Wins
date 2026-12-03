@@ -472,6 +472,7 @@ const BILL_CSV: CsvColumn<BillRecord>[] = [
   { header: 'Customer', value: (b) => b.customer?.name },
   { header: 'Customer mobile', value: (b) => b.customer?.mobile },
   { header: 'First bill', value: (b) => (b.isFirstTime ? 'Yes' : 'No') },
+  { header: 'Coupon code', value: (b) => b.couponCode ?? '' },
   { header: 'Bill amount', value: (b) => b.billAmount },
   { header: 'Discount %', value: (b) => b.discountPercentage },
   { header: 'Birthday bonus %', value: (b) => b.birthdayBonusPercentage },

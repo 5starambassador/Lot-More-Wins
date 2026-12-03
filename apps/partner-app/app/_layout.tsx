@@ -55,6 +55,7 @@ export default function RootLayout() {
             <Stack.Screen name="transfer" />
             <Stack.Screen name="transaction/[id]" />
             <Stack.Screen name="referral-history" />
+            <Stack.Screen name="invite-referrals" />
             <Stack.Screen name="notifications" />
             <Stack.Screen name="notification/[id]" />
             <Stack.Screen name="(auth)" />

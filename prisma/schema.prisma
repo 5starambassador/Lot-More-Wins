@@ -395,6 +395,8 @@ model Outlet {
   /// Partners who named this outlet as "Referred by" when registering.
   referredPartners Partner[]
   offerChanges     OutletOfferChange[]
+  coupons          OutletCoupon[]
+  couponCodes      CouponCode[]
 
   @@index([status])
   @@map("outlets")
@@ -555,6 +557,10 @@ model Bill {
   /// is then the bonus %); 0 when this bill was not a first referral bonus bill.
   firstReferralBonusAmount     Decimal          @default(0) @map("first_referral_bonus_amount") @db.Decimal(12, 2)
   firstReferralBonus           Boolean          @default(false) @map("first_referral_bonus")
+  /// Coupon applied on this bill, if any. Coupon bills credit no purchase/referral points or cashback.
+  couponId                     String?          @map("coupon_id")
+  /// Snapshot of the redeemed coupon code (kept even if the coupon is later deleted).
+  couponCode                   String?          @map("coupon_code")
 
   // Bill message (WhatsApp / email) delivery.
   notificationStatus    BillNotificationStatus @default(PENDING) @map("notification_status")
@@ -574,6 +580,8 @@ model Bill {
   referrerPartner Partner?          @relation("BillReferrer", fields: [referrerPartnerId], references: [id])
   customer        Customer?         @relation(fields: [customerId], references: [id])
   createdByAdmin  OutletAdmin       @relation(fields: [createdByAdminId], references: [id])
+  coupon          OutletCoupon?     @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  redeemedCode    CouponCode?
   pointEntries    PointsEntry[]
   cashEntries     CashRewardEntry[]
   notifications   Notification[]
@@ -585,6 +593,7 @@ model Bill {
   @@index([referrerPartnerId])
   @@index([customerId])
   @@index([qrCodeId, createdAt])
+  @@index([couponId])
   @@map("bills")
 }
 
@@ -995,4 +1004,78 @@ model PushCampaignRun {
 
   @@unique([campaignId, scheduledFor])
   @@map("push_campaign_runs")
+}
+
+// ============================================================================
+// Outlet coupons (single non-unique & unique serial / random code batches)
+// ============================================================================
+
+enum CouponType {
+  /// One reusable (non-unique) code valid until validTill.
+  SINGLE
+  /// Batch of single-use codes in a serial range: LMW-<TAG>-001 .. LMW-<TAG>-150.
+  UNIQUE_SERIAL
+  /// Batch of single-use codes with random suffixes: LMW-<TAG>-<4..8 chars>.
+  UNIQUE_RANDOM
+}
+
+/// An outlet-owned coupon definition. SINGLE stores its reusable code on this row; UNIQUE_*
+/// generates one CouponCode row per code. Coupon bills replace the normal discount and credit
+/// zero purchase/referral points or cashback.
+model OutletCoupon {
+  id             String           @id @default(uuid())
+  outletId       String           @map("outlet_id")
+  name           String
+  type           CouponType
+  /// SINGLE only: the reusable uppercase code. Null for UNIQUE_* coupons.
+  code           String?
+  /// UNIQUE_* only: the denoting tag between LMW- and the suffix (e.g. HEL -> LMW-HEL-001).
+  tag            String?
+  /// UNIQUE_SERIAL only: inclusive start, end and zero-pad width.
+  serialStart    Int?             @map("serial_start")
+  serialEnd      Int?             @map("serial_end")
+  serialWidth    Int?             @map("serial_width")
+  /// UNIQUE_RANDOM only: length of random suffix (4..8) and total codes generated.
+  randomLength   Int?             @map("random_length")
+  quantity       Int?
+  discountType   DiscountType     @map("discount_type")
+  discountValue  Decimal          @map("discount_value") @db.Decimal(10, 2)
+  /// Bills below this amount cannot redeem this coupon (0 = no minimum).
+  minBillAmount  Decimal          @default(0) @map("min_bill_amount") @db.Decimal(12, 2)
+  /// Inclusive IST calendar date until which this coupon may be redeemed.
+  validTill      DateTime         @map("valid_till") @db.Date
+  isActive       Boolean          @default(true) @map("is_active")
+  createdByType  OfferChangeActor @default(SUPER_ADMIN) @map("created_by_type")
+  createdByEmail String?          @map("created_by_email")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  outlet Outlet       @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  codes  CouponCode[]
+  bills  Bill[]
+
+  @@unique([outletId, code])
+  @@index([outletId, isActive])
+  @@map("outlet_coupons")
+}
+
+/// One single-use code belonging to a UNIQUE_SERIAL or UNIQUE_RANDOM coupon.
+model CouponCode {
+  id         String    @id @default(uuid())
+  couponId   String    @map("coupon_id")
+  outletId   String    @map("outlet_id")
+  /// Full uppercase code, e.g. LMW-HEL-001 or LMW-VIP-A7K9M2.
+  code       String
+  /// Set atomically in the billing transaction when redeemed; null = available.
+  redeemedAt DateTime? @map("redeemed_at")
+  billId     String?   @unique @map("bill_id")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  coupon OutletCoupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  outlet Outlet       @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  bill   Bill?        @relation(fields: [billId], references: [id], onDelete: SetNull)
+
+  @@unique([outletId, code])
+  @@index([couponId, redeemedAt])
+  @@map("coupon_codes")
 }
