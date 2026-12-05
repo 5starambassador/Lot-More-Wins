@@ -251,6 +251,9 @@ export class EmailProvider {
       } catch (err: unknown) {
         const errorMsg = err instanceof Error ? err.message : String(err);
         console.error(`[EmailProvider:Error] Failed to send real OTP email to ${to}:`, errorMsg);
+        if ((err as { code?: string }).code === 'EAUTH') {
+          console.error('[EmailProvider:Error] SMTP login rejected: check SMTP_USER / SMTP_PASS (a revoked Gmail App Password needs replacing and a redeploy).');
+        }
 
         // Fallback for development if live send encounters network/delivery failure
         if (process.env.NODE_ENV !== 'production') {
