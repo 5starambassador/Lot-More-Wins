@@ -59,8 +59,11 @@ export class EmailProvider {
 
   /** SMTP settings from the environment, or null when no credentials are configured. */
   private smtpConfig(): SmtpConfig | null {
-    const user = process.env.SMTP_USER;
-    const pass = process.env.SMTP_PASS ? process.env.SMTP_PASS.replace(/\s+/g, '') : undefined;
+    // Quotes pasted around a value in the hosting dashboard are kept as part of it, so strip them.
+    const unquote = (v?: string) => v?.trim().replace(/^(['"])(.*)\1$/, '$2');
+    const user = unquote(process.env.SMTP_USER);
+    const rawPass = unquote(process.env.SMTP_PASS);
+    const pass = rawPass ? rawPass.replace(/\s+/g, '') : undefined;
     if (!user || !pass) return null;
     return {
       host: process.env.SMTP_HOST || 'smtp.gmail.com',
