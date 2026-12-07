@@ -7,10 +7,13 @@ import type { SendOtpOptions, SendInvoiceOptions, MessagingResult } from './type
 type SmtpRoute = 'hostname' | 'ipv6';
 
 interface SmtpConfig {
+  /** Which env set it came from: SMTP_* ('primary') or SMTP_FALLBACK_* ('fallback'). */
+  name: 'primary' | 'fallback';
   host: string;
   port: number;
   user: string;
   pass: string;
+  from: string;
 }
 
 /**
@@ -46,31 +49,74 @@ function classifySmtpError(err: unknown): 'permanent' | 'throttled' | 'network' 
   return 'network';
 }
 
+/** Gmail's "Daily user sending limit exceeded" (550 5.4.5) and similar quota refusals. */
+function isQuotaError(err: unknown): boolean {
+  const { response } = err as { response?: string };
+  const text = `${response ?? ''} ${err instanceof Error ? err.message : ''}`;
+  return /5\.4\.5|sending limit|quota|rate limit/i.test(text);
+}
+
+function logSmtpHint(config: SmtpConfig, err: unknown) {
+  const label = `${config.name} SMTP (${config.host}, ${config.user})`;
+  if ((err as { code?: string }).code === 'EAUTH') {
+    console.error(`[EmailProvider:Error] ${label}: login rejected; check the user / app password and redeploy.`);
+  } else if (isQuotaError(err)) {
+    console.error(
+      `[EmailProvider:Error] ${label}: daily sending limit reached; the provider refuses mail for up to 24h. ` +
+        'Set SMTP_FALLBACK_* or move SMTP_* to a transactional email service.',
+    );
+  }
+}
+
+/** Quotes pasted around a value in the hosting dashboard are kept as part of it, so strip them. */
+const unquote = (v?: string) => v?.trim().replace(/^(['"])(.*)\1$/, '$2') || undefined;
+
 export class EmailProvider {
-  /** One pooled transporter per route, reused by every send on this server instance. */
-  private transporters = new Map<SmtpRoute, Transporter>();
-  /** The route the last successful send used; tried first from then on. */
-  private preferredRoute: SmtpRoute | null = null;
+  /** One pooled transporter per account and route, reused by every send on this server instance. */
+  private transporters = new Map<string, Transporter>();
+  /** Per SMTP host, the route the last successful send used; tried first from then on. */
+  private preferredRoute = new Map<string, SmtpRoute>();
   private ipv6Lookup: Promise<string | null> | null = null;
 
-  private getFromAddress(): string {
-    return process.env.SMTP_FROM || `"Lot More Wins" <${process.env.SMTP_USER || 'notifications@lotmorewins.com'}>`;
+  /**
+   * SMTP accounts from the environment, primary first: SMTP_* and, when set, SMTP_FALLBACK_*.
+   * Empty when no credentials are configured.
+   */
+  private smtpConfigs(): SmtpConfig[] {
+    const read = (name: SmtpConfig['name'], prefix: string): SmtpConfig | null => {
+      const env = (key: string) => unquote(process.env[`${prefix}${key}`]);
+      const user = env('USER');
+      const pass = env('PASS')?.replace(/\s+/g, '');
+      if (!user || !pass) return null;
+      return {
+        name,
+        host: env('HOST') || 'smtp.gmail.com',
+        port: Number(env('PORT')) || 465,
+        user,
+        pass,
+        from: env('FROM') || `"Lot More Wins" <${user.includes('@') ? user : 'notifications@lotmorewins.com'}>`,
+      };
+    };
+    return [read('primary', 'SMTP_'), read('fallback', 'SMTP_FALLBACK_')].filter((c): c is SmtpConfig => c !== null);
   }
 
-  /** SMTP settings from the environment, or null when no credentials are configured. */
-  private smtpConfig(): SmtpConfig | null {
-    // Quotes pasted around a value in the hosting dashboard are kept as part of it, so strip them.
-    const unquote = (v?: string) => v?.trim().replace(/^(['"])(.*)\1$/, '$2');
-    const user = unquote(process.env.SMTP_USER);
-    const rawPass = unquote(process.env.SMTP_PASS);
-    const pass = rawPass ? rawPass.replace(/\s+/g, '') : undefined;
-    if (!user || !pass) return null;
-    return {
-      host: process.env.SMTP_HOST || 'smtp.gmail.com',
-      port: Number(process.env.SMTP_PORT) || 465,
-      user,
-      pass,
-    };
+  /**
+   * Sends through each configured SMTP account in turn until one accepts the message.
+   * Throws the last error when all of them fail.
+   */
+  private async send(configs: SmtpConfig[], message: Omit<Parameters<Transporter['sendMail']>[0], 'from'>) {
+    let lastError: unknown;
+    for (const config of configs) {
+      try {
+        return await this.deliver(config, { ...message, from: config.from });
+      } catch (err) {
+        lastError = err;
+        logSmtpHint(config, err);
+        const reason = err instanceof Error ? err.message : String(err);
+        console.warn(`[EmailProvider] ${config.name} SMTP failed (${reason.split('\n')[0]})`);
+      }
+    }
+    throw lastError;
   }
 
   /** The host's IPv6 address, for networks whose IPv4 route to Gmail SMTP times out. Null when unavailable. */
@@ -90,12 +136,14 @@ export class EmailProvider {
    */
   private routeOrder(host: string): SmtpRoute[] {
     if (!host.includes('gmail')) return ['hostname'];
-    const first: SmtpRoute = this.preferredRoute ?? (process.env.NODE_ENV === 'production' ? 'hostname' : 'ipv6');
+    const first: SmtpRoute =
+      this.preferredRoute.get(host) ?? (process.env.NODE_ENV === 'production' ? 'hostname' : 'ipv6');
     return first === 'hostname' ? ['hostname', 'ipv6'] : ['ipv6', 'hostname'];
   }
 
   private async transporterFor(route: SmtpRoute, config: SmtpConfig): Promise<Transporter> {
-    const cached = this.transporters.get(route);
+    const key = `${config.host}|${config.port}|${config.user}|${route}`;
+    const cached = this.transporters.get(key);
     if (cached) return cached;
 
     // Without an IPv6 address the "ipv6" route is simply a second connection by hostname.
@@ -121,7 +169,7 @@ export class EmailProvider {
       },
     });
 
-    this.transporters.set(route, transport);
+    this.transporters.set(key, transport);
     return transport;
   }
 
@@ -140,7 +188,7 @@ export class EmailProvider {
       try {
         const transporter = await this.transporterFor(route, config);
         const info = await transporter.sendMail(message);
-        this.preferredRoute = route;
+        this.preferredRoute.set(config.host, route);
         return info;
       } catch (err: unknown) {
         const kind = classifySmtpError(err);
@@ -163,8 +211,7 @@ export class EmailProvider {
     const { to, otp } = options;
     const name = escapeHtml(options.name || 'Partner');
     const wording = OTP_WORDING[options.purpose ?? 'registration'];
-    const smtp = this.smtpConfig();
-    const from = this.getFromAddress();
+    const smtp = this.smtpConfigs();
 
     const html = `
       <!DOCTYPE html>
@@ -234,10 +281,9 @@ export class EmailProvider {
       </html>
     `;
 
-    if (smtp) {
+    if (smtp.length) {
       try {
-        const info = await this.deliver(smtp, {
-          from,
+        const info = await this.send(smtp, {
           to,
           subject: `${otp} is your Lot More Wins Partner verification code`,
           text: `Hello ${options.name || 'Partner'},\n\nYour Lot More Wins ${wording.label} verification code is: ${otp}\n\nThis code expires in 10 minutes.`,
@@ -254,9 +300,6 @@ export class EmailProvider {
       } catch (err: unknown) {
         const errorMsg = err instanceof Error ? err.message : String(err);
         console.error(`[EmailProvider:Error] Failed to send real OTP email to ${to}:`, errorMsg);
-        if ((err as { code?: string }).code === 'EAUTH') {
-          console.error('[EmailProvider:Error] SMTP login rejected: check SMTP_USER / SMTP_PASS (a revoked Gmail App Password needs replacing and a redeploy).');
-        }
 
         // Fallback for development if live send encounters network/delivery failure
         if (process.env.NODE_ENV !== 'production') {
@@ -296,8 +339,7 @@ export class EmailProvider {
     const { to, billNumber, subtotal, totalAmount, discountAmount, pointsEarned, pointsPending, downloadLink } = options;
     const name = escapeHtml(options.name);
     const outletName = escapeHtml(options.outletName);
-    const smtp = this.smtpConfig();
-    const from = this.getFromAddress();
+    const smtp = this.smtpConfigs();
     const inr = (v: number) => `₹${v.toFixed(2)}`;
     const pct = (v: number) => `${Number(v.toFixed(2))}%`;
     const pointsNote = pointsPending
@@ -395,10 +437,9 @@ export class EmailProvider {
       `Purchase Points Earned: ${pointsEarned}\n${pointsNote}\n` +
       (downloadLink ? `\nDownload the Lot More Wins Partner App: ${downloadLink}\n` : '');
 
-    if (smtp) {
+    if (smtp.length) {
       try {
-        const info = await this.deliver(smtp, {
-          from,
+        const info = await this.send(smtp, {
           to,
           subject: `Your bill #${billNumber} at ${options.outletName} — Lot More Wins`,
           text,
