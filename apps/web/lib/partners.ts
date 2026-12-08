@@ -48,6 +48,24 @@ export function isBirthday(dateOfBirth: Date | null, now = new Date()): boolean 
 }
 
 /**
+ * The calendar days (month 1-12, day) whose birthdays fall today by the IST calendar: today, plus
+ * 29 Feb on 28 Feb of a common year (matches isBirthday).
+ */
+export function birthdayDaysToday(now = new Date()): { month: number; day: number }[] {
+  const today = new Date(now.getTime() + IST_OFFSET_MS);
+  const year = today.getUTCFullYear();
+  const isLeapYear = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const month = today.getUTCMonth() + 1;
+  const day = today.getUTCDate();
+  return month === 2 && day === 28 && !isLeapYear ? [{ month, day }, { month: 2, day: 29 }] : [{ month, day }];
+}
+
+/** The birthday was changed within the last 30 days, so it earns no birthday bonus yet. */
+export function dobChangedRecently(dobChangedAt: Date | null, now = new Date()): boolean {
+  return dobChangedAt !== null && now.getTime() - dobChangedAt.getTime() < DOB_CHANGE_COOLDOWN_MS;
+}
+
+/**
  * Birthday bonus discount the partner is entitled to right now (0 when it is not their birthday).
  * A date of birth edited in the profile only counts after a cooldown, so the bonus cannot be
  * claimed by moving the birthday to today.
@@ -58,7 +76,7 @@ export function birthdayBonusFor(
   now = new Date()
 ): number {
   if (!isBirthday(partner.dateOfBirth, now)) return 0;
-  if (partner.dobChangedAt && now.getTime() - partner.dobChangedAt.getTime() < DOB_CHANGE_COOLDOWN_MS) return 0;
+  if (dobChangedRecently(partner.dobChangedAt, now)) return 0;
   return settings.birthdayBonusDiscount;
 }
 

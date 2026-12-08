@@ -16,6 +16,7 @@ import { adminApi, useAdminQuery, useDebounced } from '@/lib/admin-client';
 import { PARTNER_STATUS, REFERRED_BY_LABEL } from '@/lib/admin-labels';
 import { formatDate, formatNumber, initials } from '@/lib/format';
 import { PARTNER_CATEGORY } from '@/components/admin/revised-labels';
+import { PartnerTabs } from '@/components/admin/partner-tabs';
 
 const PAGE_SIZE = 20;
 const STATUSES = ['ACTIVE', 'PENDING', 'SUSPENDED', 'REJECTED'] as const;
@@ -85,6 +86,8 @@ function PartnersView() {
         description="Everyone registered in the Partner App — their location, status, activity, referrals and points balance. Select a partner for their full tracking."
         meta={data && <Tag className="tabular">{formatNumber(data.meta.total)} {filtered ? 'matching' : 'total'}</Tag>}
       />
+
+      <PartnerTabs />
 
       <FilterBar onClear={filtered && clearAll} exportCsv={{ path: '/admin/partners', params: filters }}>
         <div className="w-full sm:w-64">

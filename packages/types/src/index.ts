@@ -1735,6 +1735,8 @@ export interface AdminPartnerListQuery {
   /** Registration date range. */
   from?: string;
   to?: string;
+  /** 'today': only partners whose birthday is today (IST). */
+  birthday?: 'today';
 }
 
 /** A partner's "Referred by" answer from registration, as shown in the Super Admin panel. */
@@ -1768,6 +1770,10 @@ export interface AdminPartnerListItem {
   /** Cash reward wallet balance (₹), Pending payouts included. */
   cashBalance: number;
   createdAt: string;
+  /** YYYY-MM-DD, or null when the partner has not given it. */
+  dateOfBirth?: string | null;
+  /** Today is their birthday (IST) and their own bills get the birthday bonus (not when the date was changed in the last 30 days). */
+  birthdayBonusToday?: boolean;
 }
 
 /** Super Admin partner edit: activate / deactivate and classification. */

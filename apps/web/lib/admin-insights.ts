@@ -27,7 +27,7 @@ import { HttpError } from './auth';
 import { billInclude, serializeBill, startOfTodayIst } from './billing';
 import { getPartnerWallet, unexpiredPoints } from './points';
 import { getProgramSettings } from './settings';
-import { referredBySelect, serializeReferredBy, toDateOnly } from './partners';
+import { birthdayDaysToday, dobChangedRecently, isBirthday, referredBySelect, serializeReferredBy, toDateOnly } from './partners';
 import { referralProgress } from './referral-rewards';
 import { adminOutletInclude, serializeAdminOutlet } from './outlets';
 import { CSV_MAX_ROWS, csvDateTime, toCsv, type CsvColumn } from './admin-csv';
@@ -141,6 +141,8 @@ const partnerListSelect = {
   category: true,
   upiId: true,
   createdAt: true,
+  dateOfBirth: true,
+  dobChangedAt: true,
   ...referredBySelect,
   _count: { select: { directBills: true, referredBills: true } },
 } satisfies Prisma.PartnerSelect;
@@ -210,7 +212,22 @@ function toListItem(p: PartnerListRow, balance: number, shares: number, cash: nu
     upiId: p.upiId,
     cashBalance: cash,
     createdAt: p.createdAt.toISOString(),
+    dateOfBirth: toDateOnly(p.dateOfBirth),
+    birthdayBonusToday: isBirthday(p.dateOfBirth) && !dobChangedRecently(p.dobChangedAt),
   };
+}
+
+/** Ids of partners whose birthday is today (IST), from the date of birth's month and day. */
+async function birthdayPartnerIds(): Promise<string[]> {
+  const days = birthdayDaysToday();
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM partners
+    WHERE date_of_birth IS NOT NULL
+      AND (${Prisma.join(
+        days.map((d) => Prisma.sql`(EXTRACT(MONTH FROM date_of_birth) = ${d.month} AND EXTRACT(DAY FROM date_of_birth) = ${d.day})`),
+        ' OR '
+      )})`;
+  return rows.map((r) => r.id);
 }
 
 /** "Referred by" as one line of text, e.g. "Partner: Asha (LMW-P-1A2B3C)". */
@@ -232,12 +249,14 @@ export async function listPartners(
       status?: PartnerStatus;
       referrals?: 'with' | 'without';
       sort: AdminPartnerSort;
+      birthday?: 'today';
     },
   all = false
 ) {
   const search = query.search?.trim();
   const joined = createdAtRange(query);
   const where: Prisma.PartnerWhereInput = {
+    ...(query.birthday === 'today' ? { id: { in: await birthdayPartnerIds() } } : {}),
     ...(query.status ? { status: query.status } : {}),
     ...(joined ? { createdAt: joined } : {}),
     ...(query.referrals === 'with' ? { referredBills: { some: {} } } : {}),
@@ -284,6 +303,7 @@ const PARTNER_CSV: CsvColumn<AdminPartnerListItem>[] = [
   { header: 'City', value: (p) => p.city },
   { header: 'Status', value: (p) => p.status },
   { header: 'Referred by', value: (p) => referredByText(p) },
+  { header: 'Date of birth', value: (p) => p.dateOfBirth ?? '' },
   { header: 'Joined (IST)', value: (p) => csvDateTime(p.createdAt) },
   {
     header: 'Category',

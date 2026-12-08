@@ -746,6 +746,8 @@ export const adminPartnerListQuerySchema = paginationQuerySchema
     /** Partners with / without at least one successful referral. */
     referrals: z.enum(['with', 'without']).optional(),
     sort: z.enum(['newest', 'oldest', 'name']).default('newest'),
+    /** Only partners whose birthday is today (IST). */
+    birthday: z.enum(['today']).optional(),
     ...adminFilterFields,
   })
   .refine(fromNotAfterTo, fromNotAfterToError);
