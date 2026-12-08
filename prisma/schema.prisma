@@ -301,6 +301,19 @@ model ProgramSetting {
   redeemQrEnabled                  Boolean          @default(false) @map("redeem_qr_enabled")
   /// The whole Partner App wallet (redeem QR and sending to a partner). Off: both are paused.
   walletEnabled                    Boolean          @default(true) @map("wallet_enabled")
+  /// Merchant Partner programme defaults; an outlet's own value (when set) is used in place of these.
+  merchantCommissionPercentage     Decimal          @default(7.5) @map("merchant_commission_percentage") @db.Decimal(5, 2)
+  merchantDiscountPercentage       Decimal          @default(7.5) @map("merchant_discount_percentage") @db.Decimal(5, 2)
+  /// How the Merchant Partner app shows the ₹ wallet: as rupees, or as points at the points ratio.
+  merchantWalletDisplay            WalletDisplay    @default(RUPEES) @map("merchant_wallet_display")
+  /// Merchant weekly payout: balances at or above the minimum get a Pending payout on this IST weekday (0 = Sunday).
+  merchantPayoutEnabled            Boolean          @default(true) @map("merchant_payout_enabled")
+  merchantPayoutMinimum            Decimal          @default(100) @map("merchant_payout_minimum") @db.Decimal(12, 2)
+  merchantPayoutWeekday            Int              @default(1) @map("merchant_payout_weekday")
+  merchantAndroidAppUrl            String?          @map("merchant_android_app_url")
+  merchantAndroidAppLinkType       AppLinkType      @default(STORE) @map("merchant_android_app_link_type")
+  merchantIosAppUrl                String?          @map("merchant_ios_app_url")
+  merchantIosAppLinkType           AppLinkType      @default(STORE) @map("merchant_ios_app_link_type")
   updatedBy                        String?          @map("updated_by")
   createdAt                        DateTime         @default(now()) @map("created_at")
   updatedAt                        DateTime         @updatedAt @map("updated_at")
@@ -385,10 +398,16 @@ model Outlet {
   canEditOffers                    Boolean           @default(false) @map("can_edit_offers")
   /// Version of the offer settings above; bumped on every change and snapshotted on each bill.
   offersUpdatedAt                  DateTime          @default(now()) @map("offers_updated_at")
+  /// Merchant Partner programme: the outlet accepts merchant referral bills.
+  merchantProgramEnabled           Boolean           @default(false) @map("merchant_program_enabled")
+  /// Merchant commission and guest discount here; null = the programme default.
+  merchantCommissionPercentage     Decimal?          @map("merchant_commission_percentage") @db.Decimal(5, 2)
+  merchantDiscountPercentage       Decimal?          @map("merchant_discount_percentage") @db.Decimal(5, 2)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  merchantBills    MerchantBill[]
   admins           OutletAdmin[]
   bills            Bill[]
   redemptions      PointsRedemption[]
@@ -1078,4 +1097,183 @@ model CouponCode {
   @@unique([outletId, code])
   @@index([couponId, redeemedAt])
   @@map("coupon_codes")
+}
+
+// ─── Merchant Partner programme ──────────────────────────────────────────────
+// Merchant partners (drivers, resorts, guest houses…) refer guests to outlets and earn a ₹
+// commission on the guest's bill, paid out weekly by UPI. Separate from LMW (loyalty) partners.
+// Rows imported from HOPE Hub keep the HOPE id in their hope_* column so the import is re-runnable.
+
+enum MerchantWalletEntryType {
+  /// Earned on a merchant referral bill.
+  COMMISSION
+  /// Debit: a payout to the partner's UPI ID (reversed by a positive entry if the payout fails).
+  PAYOUT
+  /// Super Admin correction (+/−), or the HOPE balance reconciliation on import.
+  ADJUSTMENT
+  /// Imported from HOPE Hub: welcome bonus credited there.
+  LEGACY_WELCOME_BONUS
+  /// Imported from HOPE Hub: tier milestone bonus credited there.
+  LEGACY_TIER_REWARD
+}
+
+model MerchantPartner {
+  id                 String        @id @default(uuid())
+  merchantCode       String        @unique @map("merchant_code")
+  /// Business name.
+  name               String
+  contactName        String?       @map("contact_name")
+  mobile             String        @unique
+  email              String?       @unique
+  /// bcrypt; null until the partner sets a password.
+  passwordHash       String?       @map("password_hash")
+  /// HOPE Hub's unsalted SHA-256 hash, accepted once at sign-in and then replaced by passwordHash.
+  legacyPasswordHash String?       @map("legacy_password_hash")
+  businessType       String?       @map("business_type")
+  address            String?
+  city               String?
+  pincode            String?
+  /// UPI ID payouts are paid to. Payouts are blocked while it is null.
+  upiId              String?       @map("upi_id")
+  status             PartnerStatus @default(PENDING)
+  /// This partner's own commission / guest discount %; null = the outlet's value, then the programme default.
+  commissionOverride Decimal?      @map("commission_override") @db.Decimal(5, 2)
+  discountOverride   Decimal?      @map("discount_override") @db.Decimal(5, 2)
+  referredByText     String?       @map("referred_by_text")
+  hopePartnerId      String?       @unique @map("hope_partner_id")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  guests  MerchantGuest[]
+  bills   MerchantBill[]
+  entries MerchantWalletEntry[]
+  payouts MerchantPayout[]
+
+  @@index([status])
+  @@map("merchant_partners")
+}
+
+model MerchantGuest {
+  id                String   @id @default(uuid())
+  mobile            String   @unique
+  name              String
+  /// The merchant partner this guest is attributed to (the first one who referred them).
+  merchantPartnerId String   @map("merchant_partner_id")
+  hopeGuestId       String?  @unique @map("hope_guest_id")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  merchantPartner MerchantPartner @relation(fields: [merchantPartnerId], references: [id], onDelete: Cascade)
+  bills           MerchantBill[]
+
+  @@index([merchantPartnerId])
+  @@map("merchant_guests")
+}
+
+model MerchantBill {
+  id                   String   @id @default(uuid())
+  billNumber           String   @unique @map("bill_number")
+  outletId             String?  @map("outlet_id")
+  merchantPartnerId    String   @map("merchant_partner_id")
+  guestId              String   @map("guest_id")
+  billAmount           Decimal  @map("bill_amount") @db.Decimal(12, 2)
+  /// Rates used on this bill (snapshot) and what they came to.
+  discountPercentage   Decimal  @map("discount_percentage") @db.Decimal(5, 2)
+  discountAmount       Decimal  @map("discount_amount") @db.Decimal(12, 2)
+  finalAmount          Decimal  @map("final_amount") @db.Decimal(12, 2)
+  commissionPercentage Decimal  @map("commission_percentage") @db.Decimal(5, 2)
+  commissionAmount     Decimal  @map("commission_amount") @db.Decimal(12, 2)
+  /// Where the rates came from: PARTNER, OUTLET, GLOBAL or HOPE_IMPORT.
+  rateSource           String   @map("rate_source")
+  idempotencyKey       String   @map("idempotency_key")
+  /// The Outlet Admin who billed it; null on bills imported from HOPE.
+  createdByAdminId     String?  @map("created_by_admin_id")
+  hopeScanLogId        String?  @unique @map("hope_scan_log_id")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  outlet          Outlet?              @relation(fields: [outletId], references: [id], onDelete: SetNull)
+  merchantPartner MerchantPartner      @relation(fields: [merchantPartnerId], references: [id], onDelete: Cascade)
+  guest           MerchantGuest        @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  walletEntry     MerchantWalletEntry?
+
+  @@unique([outletId, idempotencyKey])
+  @@index([merchantPartnerId, createdAt])
+  @@index([outletId, createdAt])
+  @@map("merchant_bills")
+}
+
+/// The merchant wallet ledger, in ₹. Balance = sum of amount.
+model MerchantWalletEntry {
+  id                String                  @id @default(uuid())
+  merchantPartnerId String                  @map("merchant_partner_id")
+  type              MerchantWalletEntryType
+  /// + credit, − debit.
+  amount            Decimal                 @db.Decimal(12, 2)
+  billId            String?                 @unique @map("bill_id")
+  payoutId          String?                 @map("payout_id")
+  note              String?
+  /// Super Admin who made an ADJUSTMENT.
+  createdById       String?                 @map("created_by_id")
+  /// HOPE IncomeLog / Payout id, or "reconcile:<HOPE partner id>" for the import reconciliation.
+  hopeSourceId      String?                 @unique @map("hope_source_id")
+  createdAt         DateTime                @default(now()) @map("created_at")
+
+  merchantPartner MerchantPartner @relation(fields: [merchantPartnerId], references: [id], onDelete: Cascade)
+  bill            MerchantBill?   @relation(fields: [billId], references: [id], onDelete: Cascade)
+  payout          MerchantPayout? @relation(fields: [payoutId], references: [id], onDelete: Cascade)
+
+  @@index([merchantPartnerId, createdAt])
+  @@map("merchant_wallet_entries")
+}
+
+model MerchantPayout {
+  id                String       @id @default(uuid())
+  /// Human-readable payout ID used in the Finance sheet, e.g. LMW-MPO-20261207-1A2B3C4D.
+  payoutNumber      String       @unique @map("payout_number")
+  merchantPartnerId String       @map("merchant_partner_id")
+  amount            Decimal      @db.Decimal(12, 2)
+  status            PayoutStatus @default(PENDING)
+  source            PayoutSource
+  /// UPI ID at the time of the payout; Finance pays this one.
+  upiId             String       @map("upi_id")
+  /// WEEKLY: the IST week of the run (e.g. 2026-W49), so a re-run of the same week adds nothing.
+  weekKey           String?      @map("week_key")
+  requestedAt       DateTime     @default(now()) @map("requested_at")
+  paidAmount        Decimal?     @map("paid_amount") @db.Decimal(12, 2)
+  paidOn            DateTime?    @map("paid_on") @db.Date
+  upiTxnRef         String?      @unique @map("upi_txn_ref")
+  failureNote       String?      @map("failure_note")
+  settledAt         DateTime?    @map("settled_at")
+  uploadId          String?      @map("upload_id")
+  hopePayoutId      String?      @unique @map("hope_payout_id")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  merchantPartner MerchantPartner       @relation(fields: [merchantPartnerId], references: [id], onDelete: Cascade)
+  upload          MerchantPayoutUpload? @relation(fields: [uploadId], references: [id], onDelete: SetNull)
+  entries         MerchantWalletEntry[]
+
+  @@unique([merchantPartnerId, weekKey])
+  @@index([status, requestedAt])
+  @@map("merchant_payouts")
+}
+
+model MerchantPayoutUpload {
+  id              String   @id @default(uuid())
+  fileName        String   @map("file_name")
+  /// SHA-256 of the uploaded file.
+  fileHash        String   @map("file_hash")
+  uploadedById    String   @map("uploaded_by_id")
+  uploadedByEmail String   @map("uploaded_by_email")
+  rowCount        Int      @map("row_count")
+  paidCount       Int      @map("paid_count")
+  failedCount     Int      @map("failed_count")
+  unchangedCount  Int      @map("unchanged_count")
+  paidAmount      Decimal  @map("paid_amount") @db.Decimal(14, 2)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  payouts MerchantPayout[]
+
+  @@index([createdAt])
+  @@map("merchant_payout_uploads")
 }

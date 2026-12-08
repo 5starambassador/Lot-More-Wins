@@ -604,7 +604,7 @@ export const outletProfileUpdateSchema = z.object(outletProfileFields).partial()
  * Pages a Super Admin can give an admin. "Admins" (account management) is never in this list:
  * only Super Admins have it.
  */
-export const ADMIN_PAGES = ['dashboard', 'partners', 'outlets', 'transactions', 'settings', 'finance'] as const;
+export const ADMIN_PAGES = ['dashboard', 'partners', 'outlets', 'transactions', 'settings', 'finance', 'merchants', 'merchant-payouts'] as const;
 
 export const ADMIN_PAGE_LABELS: Record<(typeof ADMIN_PAGES)[number], string> = {
   dashboard: 'Dashboard',
@@ -613,6 +613,8 @@ export const ADMIN_PAGE_LABELS: Record<(typeof ADMIN_PAGES)[number], string> = {
   transactions: 'Transactions',
   settings: 'Programme settings',
   finance: 'Finance (wallets & payouts)',
+  merchants: 'Merchant Partners',
+  'merchant-payouts': 'Merchant payouts (Finance)',
 };
 
 const adminPasswordSchema = z
@@ -1142,3 +1144,5 @@ export const couponValidateSchema = z
     billAmount: billAmountSchema.optional(),
   })
   .strict();
+
+export * from './merchant';

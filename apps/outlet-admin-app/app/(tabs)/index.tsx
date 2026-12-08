@@ -3,7 +3,7 @@ import { BackHandler, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useQueryClient } from '@tanstack/react-query';
-import type { BillRecord, RedeemScanResult, ReferredCustomerInput, ScanResult } from '@lotmorewins/types';
+import type { BillRecord, MerchantOutletBill, MerchantScanResult, RedeemScanResult, ReferredCustomerInput, ScanResult } from '@lotmorewins/types';
 import { Button, Notice, Screen, Txt } from '../../components/ui';
 import { BrandLogo } from '../../components/brand/Brand';
 import { Scanner } from '../../components/scan/Scanner';
@@ -12,6 +12,7 @@ import { CustomerStep } from '../../components/scan/CustomerStep';
 import { AmountStep } from '../../components/scan/AmountStep';
 import { BillDone } from '../../components/scan/BillDone';
 import { RedeemStep } from '../../components/scan/RedeemStep';
+import { MerchantBillDone, MerchantBillStep } from '../../components/scan/MerchantBillStep';
 import { useSession } from '../../store/session-store';
 import { colors, space } from '../../theme/tokens';
 
@@ -22,12 +23,13 @@ import { colors, space } from '../../theme/tokens';
  *   Direct partner QR:  scan → partner → amount → done
  *   Referral QR:        scan → partner → customer → amount → done
  *   Wallet redeem QR:   scan → bill amount (the wallet pays up to half) → done
+ *   Merchant partner QR: scan → guest & bill (merchant discount) → done
  *
  * A bill takes exactly one of these QRs, never two together.
  * Every amount, discount and point shown comes from the server, which calculates it from
  * the Super Admin settings.
  */
-type Step = 'scan' | 'partner' | 'customer' | 'amount' | 'done' | 'redeem';
+type Step = 'scan' | 'partner' | 'customer' | 'amount' | 'done' | 'redeem' | 'merchant';
 
 const TITLES: Record<Step, string> = {
   scan: 'Scan partner QR',
@@ -36,10 +38,17 @@ const TITLES: Record<Step, string> = {
   amount: 'Total bill',
   done: 'Bill settled',
   redeem: 'Bill & redeem',
+  merchant: 'Merchant referral',
 };
 
-function Steps({ current, referral, redeeming }: { current: Step; referral: boolean; redeeming: boolean }) {
-  const steps: { key: Step; label: string }[] = redeeming
+function Steps({ current, referral, redeeming, merchant }: { current: Step; referral: boolean; redeeming: boolean; merchant: boolean }) {
+  const steps: { key: Step; label: string }[] = merchant
+    ? [
+        { key: 'scan', label: 'Scan' },
+        { key: 'merchant', label: 'Guest & bill' },
+        { key: 'done', label: 'Done' },
+      ]
+    : redeeming
     ? [
         { key: 'scan', label: 'Scan' },
         { key: 'redeem', label: 'Bill' },
@@ -91,6 +100,8 @@ export default function ScanScreen() {
   const [customer, setCustomer] = useState<ReferredCustomerInput | undefined>(undefined);
   const [done, setDone] = useState<{ bill: BillRecord; replayed: boolean } | null>(null);
   const [redeem, setRedeem] = useState<RedeemScanResult | null>(null);
+  const [merchant, setMerchant] = useState<MerchantScanResult | null>(null);
+  const [merchantDone, setMerchantDone] = useState<{ bill: MerchantOutletBill; replayed: boolean } | null>(null);
 
   const isReferral = scan?.qrType === 'REFERRAL';
 
@@ -101,12 +112,14 @@ export default function ScanScreen() {
     setCustomer(undefined);
     setDone(null);
     setRedeem(null);
+    setMerchant(null);
+    setMerchantDone(null);
   }, []);
 
   const back = useCallback(() => {
     if (step === 'customer') setStep('partner');
     else if (step === 'amount') setStep(isReferral ? 'customer' : 'partner');
-    else if (step === 'partner' || step === 'done' || step === 'redeem') reset();
+    else if (step === 'partner' || step === 'done' || step === 'redeem' || step === 'merchant') reset();
   }, [step, isReferral, reset]);
 
   useFocusEffect(
@@ -142,6 +155,18 @@ export default function ScanScreen() {
     setStep('redeem');
   }, []);
 
+  const onMerchant = useCallback((code: string, result: MerchantScanResult) => {
+    setQrCode(code);
+    setMerchant(result);
+    setStep('merchant');
+  }, []);
+
+  const onMerchantCompleted = (bill: MerchantOutletBill, replayed: boolean) => {
+    setMerchantDone({ bill, replayed });
+    setStep('done');
+    queryClient.invalidateQueries({ queryKey: ['merchant-bills'] });
+  };
+
   const onCompleted = (bill: BillRecord, replayed: boolean) => {
     setDone({ bill, replayed });
     setStep('done');
@@ -164,11 +189,22 @@ export default function ScanScreen() {
         <Notice tone="error" title="Outlet inactive" message="Scanning and billing are disabled until the Super Admin reactivates this outlet." />
       )}
 
-      <Steps current={step} referral={step === 'scan' ? false : isReferral} redeeming={step !== 'scan' && redeem !== null} />
+      <Steps
+        current={step}
+        referral={step === 'scan' ? false : isReferral}
+        redeeming={step !== 'scan' && redeem !== null}
+        merchant={step !== 'scan' && merchant !== null}
+      />
 
       <Animated.View key={step} entering={FadeInDown.duration(300)}>
         {step === 'scan' && (
-          <Scanner active={focused && step === 'scan'} onVerified={onVerified} onRedeem={onRedeem} onSignedOut={handleSignedOut} />
+          <Scanner
+            active={focused && step === 'scan'}
+            onVerified={onVerified}
+            onRedeem={onRedeem}
+            onMerchant={onMerchant}
+            onSignedOut={handleSignedOut}
+          />
         )}
 
         {step === 'partner' && scan && (
@@ -215,6 +251,12 @@ export default function ScanScreen() {
         )}
 
         {step === 'done' && done && <BillDone bill={done.bill} replayed={done.replayed} onNext={reset} onSignedOut={handleSignedOut} />}
+
+        {step === 'merchant' && merchant && qrCode && (
+          <MerchantBillStep qrCode={qrCode} scan={merchant} onCompleted={onMerchantCompleted} onCancel={reset} onSignedOut={handleSignedOut} />
+        )}
+
+        {step === 'done' && merchantDone && <MerchantBillDone bill={merchantDone.bill} replayed={merchantDone.replayed} onNext={reset} />}
 
         {step === 'redeem' && redeem && qrCode && (
           <RedeemStep qrCode={qrCode} scan={redeem} onCompleted={onCompleted} onCancel={reset} onSignedOut={handleSignedOut} />

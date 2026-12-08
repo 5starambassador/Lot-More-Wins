@@ -7,6 +7,8 @@ import DiwaliLaunch from './pages/DiwaliLaunch';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import OutletAdmin from './pages/OutletAdmin';
 import OutletPrivacyPolicy from './pages/OutletPrivacyPolicy';
+import MerchantLink from './pages/MerchantLink';
+import MerchantPrivacyPolicy from './pages/MerchantPrivacyPolicy';
 
 /** Scrolls to the section named in the URL hash, or to the top on a plain route change. */
 function ScrollManager() {
@@ -33,6 +35,8 @@ export default function App() {
         <Route path="/privacy-policy" element={<PrivacyPolicy />} />
         <Route path="/outlet-admin" element={<OutletAdmin />} />
         <Route path="/outlet-admin/privacy-policy" element={<OutletPrivacyPolicy />} />
+        <Route path="/m/:code" element={<MerchantLink />} />
+        <Route path="/merchant/privacy-policy" element={<MerchantPrivacyPolicy />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>

@@ -101,6 +101,20 @@ import type {
   UpdateOutletCouponPayload,
   ValidateCouponPayload,
   ValidatedCoupon,
+  AdminMerchantBill,
+  AdminMerchantDetail,
+  AdminMerchantListItem,
+  AdminMerchantOutlet,
+  AdminMerchantPayout,
+  AdminMerchantPayoutList,
+  AdminMerchantReport,
+  MerchantBillCreated,
+  MerchantBillPreview,
+  MerchantOutletBillList,
+  MerchantProgramSettings,
+  MerchantScanResult,
+  MerchantStatus,
+  WeeklyPayoutRunResult,
 } from '@lotmorewins/types';
 
 export interface ApiClientConfig {
@@ -559,6 +573,121 @@ export class ApiClient {
     return this.get<ApiResponse<PayoutUploadRecord[]>>('/admin/finance/payouts/upload');
   }
 
+  // --- Merchant Partner programme (needs the merchants page) ------------------------------
+
+  public listAdminMerchants(
+    query: { page?: number; limit?: number; search?: string; status?: MerchantStatus } = {}
+  ): Promise<PaginatedResponse<AdminMerchantListItem>> {
+    return this.get<PaginatedResponse<AdminMerchantListItem>>('/admin/merchants', { params: { ...query } });
+  }
+
+  public getAdminMerchant(id: string): Promise<ApiResponse<AdminMerchantDetail>> {
+    return this.get<ApiResponse<AdminMerchantDetail>>(`/admin/merchants/${encodeURIComponent(id)}`);
+  }
+
+  /** Onboards a merchant partner (ACTIVE unless a status is given); they set a password with "Forgot password". */
+  public createAdminMerchant(payload: AdminMerchantPayload): Promise<ApiResponse<AdminMerchantDetail>> {
+    return this.post<ApiResponse<AdminMerchantDetail>>('/admin/merchants', payload);
+  }
+
+  /** Details, status (approve / suspend / reject) and the partner's own rates (null = outlet rate, then default). */
+  public updateAdminMerchant(id: string, payload: Partial<AdminMerchantPayload>): Promise<ApiResponse<AdminMerchantDetail>> {
+    return this.patch<ApiResponse<AdminMerchantDetail>>(`/admin/merchants/${encodeURIComponent(id)}`, payload);
+  }
+
+  /** Wallet correction: + credit, − debit (never below zero). */
+  public adjustAdminMerchantWallet(id: string, payload: { amount: number; note: string }): Promise<ApiResponse<{ balance: number; entryId: string }>> {
+    return this.post<ApiResponse<{ balance: number; entryId: string }>>(`/admin/merchants/${encodeURIComponent(id)}/adjustments`, payload);
+  }
+
+  public listAdminMerchantBills(
+    query: { page?: number; limit?: number; merchantId?: string; outletId?: string; search?: string; from?: string; to?: string } = {}
+  ): Promise<PaginatedResponse<AdminMerchantBill> & { totals: { bills: number; sales: number; discount: number; commission: number } }> {
+    return this.get('/admin/merchants/bills', { params: { ...query } });
+  }
+
+  public getMerchantProgramSettings(): Promise<ApiResponse<MerchantProgramSettings>> {
+    return this.get<ApiResponse<MerchantProgramSettings>>('/admin/merchants/settings');
+  }
+
+  public updateMerchantProgramSettings(
+    payload: Partial<Omit<MerchantProgramSettings, 'pointsPerRupee'>>
+  ): Promise<ApiResponse<MerchantProgramSettings>> {
+    return this.patch<ApiResponse<MerchantProgramSettings>>('/admin/merchants/settings', payload);
+  }
+
+  public listAdminMerchantOutlets(): Promise<ApiResponse<AdminMerchantOutlet[]>> {
+    return this.get<ApiResponse<AdminMerchantOutlet[]>>('/admin/merchants/outlets');
+  }
+
+  public updateAdminMerchantOutlet(
+    id: string,
+    payload: { merchantProgramEnabled?: boolean; merchantCommissionPercentage?: number | null; merchantDiscountPercentage?: number | null }
+  ): Promise<ApiResponse<AdminMerchantOutlet>> {
+    return this.patch<ApiResponse<AdminMerchantOutlet>>(`/admin/merchants/outlets/${encodeURIComponent(id)}`, payload);
+  }
+
+  public getAdminMerchantReport(query: { from?: string; to?: string } = {}): Promise<ApiResponse<AdminMerchantReport>> {
+    return this.get<ApiResponse<AdminMerchantReport>>('/admin/merchants/report', { params: { ...query } });
+  }
+
+  // --- Merchant payouts (needs the merchant-payouts page) ---------------------------------
+
+  /** format=xlsx on the same route downloads the payout sheet. */
+  public listAdminMerchantPayouts(
+    query: { page?: number; limit?: number; search?: string; merchantId?: string; status?: string; from?: string; to?: string } = {}
+  ): Promise<ApiResponse<AdminMerchantPayoutList>> {
+    return this.get<ApiResponse<AdminMerchantPayoutList>>('/admin/merchants/payouts', { params: { ...query } });
+  }
+
+  /** "Run now": this IST week's payouts, whatever the weekday. */
+  public runMerchantWeeklyPayouts(): Promise<ApiResponse<WeeklyPayoutRunResult>> {
+    return this.post<ApiResponse<WeeklyPayoutRunResult>>('/admin/merchants/payouts/run', undefined, { timeoutMs: 120000 });
+  }
+
+  public uploadMerchantPayoutSheet(payload: PayoutUploadPayload): Promise<ApiResponse<PayoutUploadResult>> {
+    return this.post<ApiResponse<PayoutUploadResult>>('/admin/merchants/payouts/upload', payload, { timeoutMs: 120000 });
+  }
+
+  public listMerchantPayoutUploads(): Promise<ApiResponse<PayoutUploadRecord[]>> {
+    return this.get<ApiResponse<PayoutUploadRecord[]>>('/admin/merchants/payouts/upload');
+  }
+
+  /** A payout outside the weekly run: the amount given, or the whole wallet balance. */
+  public createAdminMerchantPayout(merchantId: string, amount?: number): Promise<ApiResponse<AdminMerchantPayout>> {
+    return this.post<ApiResponse<AdminMerchantPayout>>(`/admin/merchants/${encodeURIComponent(merchantId)}/payouts`, amount != null ? { amount } : {});
+  }
+
+  /** Cancels a Pending payout; its amount goes back into the wallet. */
+  public cancelAdminMerchantPayout(payoutId: string, note: string): Promise<ApiResponse<AdminMerchantPayout>> {
+    return this.post<ApiResponse<AdminMerchantPayout>>(`/admin/merchants/payouts/${encodeURIComponent(payoutId)}/cancel`, { note });
+  }
+
+  // --- Outlet Admin: merchant referral bills (Bearer outlet admin token) -------------------
+
+  /** A scanned merchant QR or typed code: the partner and the rates at this outlet. */
+  public scanMerchantQr(code: string): Promise<ApiResponse<MerchantScanResult>> {
+    return this.post<ApiResponse<MerchantScanResult>>('/outlet/merchant/scan', { code });
+  }
+
+  public previewMerchantBill(payload: { code: string; billAmount: number }): Promise<ApiResponse<MerchantBillPreview>> {
+    return this.post<ApiResponse<MerchantBillPreview>>('/outlet/merchant/bills/preview', payload);
+  }
+
+  /** Idempotent per idempotencyKey: a retry returns the original bill with replayed: true. */
+  public createMerchantBill(payload: {
+    code: string;
+    billAmount: number;
+    guest: { mobile: string; name: string };
+    idempotencyKey: string;
+  }): Promise<ApiResponse<MerchantBillCreated>> {
+    return this.post<ApiResponse<MerchantBillCreated>>('/outlet/merchant/bills', payload, { timeoutMs: 30000 });
+  }
+
+  public listMerchantBillsForOutlet(query: { page?: number; limit?: number; range?: 'today' | 'all' } = {}): Promise<ApiResponse<MerchantOutletBillList>> {
+    return this.get<ApiResponse<MerchantOutletBillList>>('/outlet/merchant/bills', { params: { ...query } });
+  }
+
   /** Sends a test notification to the partner's phones and reports the delivery outcome. */
   public sendAdminTestPush(id: string): Promise<ApiResponse<AdminTestPushResult>> {
     return this.post<ApiResponse<AdminTestPushResult>>(`/admin/partners/${encodeURIComponent(id)}/test-push`);
@@ -771,4 +900,21 @@ export class ApiClient {
 
 export function createApiClient(config: ApiClientConfig): ApiClient {
   return new ApiClient(config);
+}
+
+/** Merchant partner fields the Super Admin sets when adding or editing one. */
+export interface AdminMerchantPayload {
+  name: string;
+  contactName?: string | null;
+  mobile: string;
+  email?: string | null;
+  businessType?: string | null;
+  address?: string | null;
+  city?: string | null;
+  pincode?: string | null;
+  upiId?: string | null;
+  status?: MerchantStatus;
+  commissionOverride?: number | null;
+  discountOverride?: number | null;
+  referredByText?: string | null;
 }

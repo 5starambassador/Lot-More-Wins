@@ -418,7 +418,7 @@ export type UpdateProgramSettingsPayload = Omit<
   };
 
 /** Web panel pages an admin can be given (Super Admins have all of them, plus Admins). */
-export type AdminPage = 'dashboard' | 'partners' | 'outlets' | 'transactions' | 'settings' | 'finance';
+export type AdminPage = 'dashboard' | 'partners' | 'outlets' | 'transactions' | 'settings' | 'finance' | 'merchants' | 'merchant-payouts';
 
 export type AdminRole = 'SUPER_ADMIN' | 'ADMIN';
 
@@ -2233,3 +2233,5 @@ export interface ValidatedCoupon {
   minBillAmount: number;
   validTill: string;
 }
+
+export * from './merchant';

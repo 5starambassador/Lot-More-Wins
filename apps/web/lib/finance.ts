@@ -292,7 +292,7 @@ export async function financeWorkbook(query: ReportQuery): Promise<Buffer> {
 // Payout sheet upload
 // ============================================================================
 
-type SheetRow = { row: number; cells: Record<string, string> };
+export type SheetRow = { row: number; cells: Record<string, string> };
 
 function cellText(value: ExcelJS.CellValue): string {
   if (value === null || value === undefined) return '';
@@ -328,7 +328,11 @@ function parseCsv(text: string): string[][] {
   return rows;
 }
 
-async function readSheet(fileName: string, data: Buffer): Promise<SheetRow[]> {
+export async function readSheet(
+  fileName: string,
+  data: Buffer,
+  columns: readonly string[] = PAYOUT_SHEET_COLUMNS
+): Promise<SheetRow[]> {
   let grid: string[][];
   if (/\.csv$/i.test(fileName)) {
     grid = parseCsv(data.toString('utf8').replace(/^﻿/, ''));
@@ -344,13 +348,13 @@ async function readSheet(fileName: string, data: Buffer): Promise<SheetRow[]> {
     grid = [];
     sheet.eachRow({ includeEmpty: true }, (r, n) => {
       const values: string[] = [];
-      for (let c = 1; c <= Math.max(r.cellCount, PAYOUT_SHEET_COLUMNS.length); c++) values.push(cellText(r.getCell(c).value));
+      for (let c = 1; c <= Math.max(r.cellCount, columns.length); c++) values.push(cellText(r.getCell(c).value));
       grid[n - 1] = values;
     });
   }
 
   const header = (grid[0] ?? []).map((h) => (h ?? '').trim().toLowerCase());
-  const missing = PAYOUT_SHEET_COLUMNS.filter((c) => !header.includes(c));
+  const missing = columns.filter((c) => !header.includes(c));
   if (missing.length) {
     throw new HttpError(422, `The sheet is missing these columns: ${missing.join(', ')}. Use the exported payout sheet.`, 'SHEET_COLUMNS', {
       missing,
@@ -368,7 +372,7 @@ async function readSheet(fileName: string, data: Buffer): Promise<SheetRow[]> {
 }
 
 /** YYYY-MM-DD, DD-MM-YYYY or DD/MM/YYYY → a real calendar date (UTC midnight), or null. */
-function parsePaidOn(value: string): Date | null {
+export function parsePaidOn(value: string): Date | null {
   let y: number, m: number, d: number;
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   const dmy = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(value);

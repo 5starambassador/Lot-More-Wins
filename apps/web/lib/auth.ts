@@ -14,7 +14,7 @@ import prisma from './prisma';
  */
 
 /** 'redeem' tokens are the payload of a partner's redeem QR; they never authenticate a request. */
-export type TokenType = 'partner' | 'super_admin' | 'outlet_admin' | 'redeem';
+export type TokenType = 'partner' | 'super_admin' | 'outlet_admin' | 'redeem' | 'merchant';
 
 export interface TokenPayload {
   typ?: TokenType;
@@ -161,6 +161,8 @@ const PAGE_NAMES: Record<AdminPage, string> = {
   transactions: 'Transactions',
   settings: 'Programme settings',
   finance: 'Finance',
+  merchants: 'Merchant Partners',
+  'merchant-payouts': 'Merchant payouts',
 };
 
 /**

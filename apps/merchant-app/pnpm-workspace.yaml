@@ -1,0 +1,11 @@
+# The Merchant App installs on its own, outside the monorepo workspace, like the Partner App: it runs
+# Expo SDK 58 / React Native 0.88, which a shared hoisted node_modules with the other apps cannot hold.
+# Shared @lotmorewins/* packages are linked from ../../packages.
+packages:
+  - '.'
+
+nodeLinker: hoisted
+
+allowBuilds:
+  esbuild: true
+  unrs-resolver: true

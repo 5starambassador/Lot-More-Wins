@@ -14,7 +14,7 @@ import { HttpError } from './auth';
  *     attacker cannot easily lock a legitimate user out).
  */
 
-export type LoginScope = 'super_admin' | 'outlet_admin' | 'partner';
+export type LoginScope = 'super_admin' | 'outlet_admin' | 'partner' | 'merchant';
 
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_PER_EMAIL_AND_IP = 5;

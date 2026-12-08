@@ -33,7 +33,7 @@ export const apiClient = createApiClient({
 });
 
 /** 403s that describe the business state (not the session) and must not sign the admin out. */
-const BUSINESS_FORBIDDEN_CODES = new Set(['OUTLET_INACTIVE', 'OFFERS_EDIT_FORBIDDEN', 'REDEEM_DISABLED']);
+const BUSINESS_FORBIDDEN_CODES = new Set(['OUTLET_INACTIVE', 'OFFERS_EDIT_FORBIDDEN', 'REDEEM_DISABLED', 'MERCHANT_PROGRAM_OFF']);
 
 /** The session is missing, expired or revoked: the admin must sign in again. */
 export function isAuthError(error: unknown): boolean {

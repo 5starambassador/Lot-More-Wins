@@ -3,6 +3,7 @@ packages:
   # Own installs (each app's pnpm-workspace.yaml): the Expo apps are on a newer Expo SDK / React than the web apps.
   - '!apps/partner-app'
   - '!apps/outlet-admin-app'
+  - '!apps/merchant-app'
   - 'packages/*'
 
 # Expo/Metro cannot resolve packages inside pnpm's isolated store; use a hoisted

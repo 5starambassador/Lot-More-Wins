@@ -112,3 +112,10 @@ export function walletCapText(cap: { walletRedeemCapType?: 'PERCENTAGE' | 'FIXED
   if (value >= 100) return 'the whole bill';
   return `${formatPercent(value)} of the bill`;
 }
+
+/**
+ * A merchant partner's QR: their share link (https://lotmorewins.com/m/<code>) or an "LMW-MP:<code>"
+ * payload. These go to the merchant referral billing flow, not to the partner scan.
+ */
+export const isMerchantQr = (code: string) =>
+  /^https?:\/\/([a-z0-9-]+\.)*lotmorewins\.com\/m\/[^/?#\s]+/i.test(code.trim()) || /^LMW-MP:/i.test(code.trim());

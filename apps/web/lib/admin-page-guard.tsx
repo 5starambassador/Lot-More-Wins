@@ -15,6 +15,8 @@ export const ADMIN_PAGE_PATHS: Record<AdminPage, string> = {
   transactions: '/transactions',
   settings: '/settings',
   finance: '/finance',
+  merchants: '/merchants',
+  'merchant-payouts': '/merchant-payouts',
 };
 
 export async function currentAdmin(): Promise<SuperAdminProfile> {

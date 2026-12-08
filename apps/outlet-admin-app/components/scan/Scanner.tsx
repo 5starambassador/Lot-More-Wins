@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
-import type { RedeemScanResult, ScanResult } from '@lotmorewins/types';
+import type { MerchantScanResult, RedeemScanResult, ScanResult } from '@lotmorewins/types';
 import * as Haptics from '../../lib/haptics';
 import { Button, Field, IconMark, Notice, Panel, Segmented, Txt } from '../ui';
 import apiClient, { describeError, errorCode, isAuthError } from '../../lib/api';
-import { isRedeemQr } from '../../lib/format';
+import { isMerchantQr, isRedeemQr } from '../../lib/format';
 import { colors, radius, space } from '../../theme/tokens';
 
 /**
@@ -18,7 +18,12 @@ import { colors, radius, space } from '../../theme/tokens';
  * does not loop requests.
  * A wallet redeem QR (LMW-RDM.…) is verified against the redemption endpoint instead and
  * handed to onRedeem; its token is case-sensitive, so the value is passed on untouched.
+ * A merchant partner QR (https://lotmorewins.com/m/<code>), or a merchant code typed in, is checked
+ * against the merchant scan endpoint and handed to onMerchant.
  */
+
+/** Typed text that is a merchant code rather than a partner code: partner codes all start "LMW-". */
+const looksLikeMerchantCode = (code: string) => /^[A-Za-z0-9]{4,20}$/.test(code) && !/^LMW/i.test(code);
 
 const FRAME_SIZE = 220;
 const RE_ARM_COOLDOWN_MS = 1500;
@@ -96,12 +101,14 @@ export function Scanner({
   active,
   onVerified,
   onRedeem,
+  onMerchant,
   onSignedOut,
 }: {
   /** Camera runs only while the scan step is visible and the tab is focused. */
   active: boolean;
   onVerified: (qrCode: string, result: ScanResult) => void;
   onRedeem: (qrCode: string, result: RedeemScanResult) => void;
+  onMerchant: (qrCode: string, result: MerchantScanResult) => void;
   onSignedOut: () => void;
 }) {
   const [permission, requestPermission] = useCameraPermissions();
@@ -139,8 +146,28 @@ export function Scanner({
 
       try {
         // The lock stays held after success until the scanner is re-activated.
-        if (isRedeemQr(code)) {
-          const res = await apiClient.scanRedeemQr(code);
+        const merchant = isMerchantQr(code) || (source === 'manual' && !isRedeemQr(code) && looksLikeMerchantCode(code));
+        if (merchant) {
+          const res = await apiClient.scanMerchantQr(code);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setManualCode('');
+          setBusy(false);
+          onMerchant(code, res.data);
+        } else if (isRedeemQr(code)) {
+          let res;
+          try {
+            res = await apiClient.scanRedeemQr(code);
+          } catch (redeemErr) {
+            // A typed 8-character merchant code can look like a redeem code: try it as one before giving up.
+            if (source !== 'manual' || isAuthError(redeemErr) || !looksLikeMerchantCode(code)) throw redeemErr;
+            const asMerchant = await apiClient.scanMerchantQr(code).catch(() => null);
+            if (!asMerchant) throw redeemErr;
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            setManualCode('');
+            setBusy(false);
+            onMerchant(code, asMerchant.data);
+            return;
+          }
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           setManualCode('');
           setBusy(false);
@@ -174,7 +201,7 @@ export function Scanner({
         }
       }
     },
-    [onVerified, onRedeem, onSignedOut]
+    [onVerified, onRedeem, onMerchant, onSignedOut]
   );
 
   const onBarcodeScanned = useCallback(
@@ -236,7 +263,7 @@ export function Scanner({
             )}
           </View>
           <Txt variant="caption" tone="muted" align="center" style={{ marginTop: space.sm }}>
-            Hold the partner&apos;s discount, referral or wallet redeem QR inside the frame. It scans automatically.
+            Hold the partner&apos;s discount, referral, wallet redeem or merchant partner QR inside the frame. It scans automatically.
           </Txt>
         </>
       )}
@@ -245,7 +272,7 @@ export function Scanner({
         <View>
           <Field
             label="Partner QR code"
-            placeholder="LMW-DISC-…, LMW-REF-… or redeem code (K7Q2-9XPA)"
+            placeholder="LMW-DISC-…, LMW-REF-…, redeem or merchant code"
             value={manualCode}
             onChangeText={setManualCode}
             // Redeem codes are case-sensitive, so the keyboard must not force capitals.
@@ -254,7 +281,7 @@ export function Scanner({
             editable={!busy}
             returnKeyType="go"
             onSubmitEditing={() => verify(manualCode, 'manual')}
-            hint="The code printed under the QR in the partner app. For wallet redemption, the 8-character code under the redeem QR."
+            hint="The code printed under the QR in the partner app. For wallet redemption, the 8-character code under the redeem QR. For a merchant partner, their merchant code."
           />
           <Button label="Verify code" onPress={() => verify(manualCode, 'manual')} loading={busy} disabled={!manualCode.trim()} />
         </View>

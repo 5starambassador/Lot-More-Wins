@@ -6,6 +6,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
   BarChart3,
+  Banknote,
+  Handshake,
   BellRing,
   CreditCard,
   LayoutDashboard,
@@ -53,6 +55,13 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: '/partners', label: 'Partners', icon: Users, page: 'partners' },
       { href: '/diwali-leaderboard', label: 'Diwali launch leaderboard', icon: Trophy, page: 'partners' },
       { href: '/outlets', label: 'Outlets', icon: Store, page: 'outlets' },
+    ],
+  },
+  {
+    section: 'Merchant Partners',
+    items: [
+      { href: '/merchants', label: 'Merchant partners', icon: Handshake, page: 'merchants' },
+      { href: '/merchant-payouts', label: 'Merchant payouts', icon: Banknote, page: 'merchant-payouts' },
     ],
   },
   {
