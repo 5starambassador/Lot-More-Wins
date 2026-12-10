@@ -14,7 +14,7 @@ type Errors = Partial<Record<DetailKey | 'password' | 'otp', string>>;
 const BUSINESS_TYPES = ['Driver', 'Hotel', 'Resort', 'Guest house', 'Travel agent', 'Shop', 'Other'];
 
 /**
- * Two steps: business details, then the code sent by WhatsApp/email plus a password.
+ * Two steps: business details, then the code emailed to them plus a password. They sign in with that email.
  * The account starts as pending until the Lot More Wins team approves it.
  */
 export default function RegisterScreen() {
@@ -64,11 +64,11 @@ export default function RegisterScreen() {
     setBusy(true);
     try {
       const result = await api<MerchantOtpSent>('/merchant/auth/otp', {
-        body: { mobile: form.mobile, purpose: 'register', email: form.email || null, name: form.contactName },
+        body: { email: form.email.trim(), purpose: 'register', mobile: form.mobile, name: form.contactName },
         auth: false,
       });
       setSent(result);
-      if (result.devOtp) setOtp(result.devOtp);
+      setOtp(result.devOtp ?? '');
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -82,7 +82,7 @@ export default function RegisterScreen() {
     if (password !== confirm) return setError('The two passwords do not match.');
     setBusy(true);
     try {
-      const session = await api<MerchantSession>('/merchant/auth/register', { body: { ...form, email: form.email || null, otp, password }, auth: false });
+      const session = await api<MerchantSession>('/merchant/auth/register', { body: { ...form, email: form.email.trim(), otp, password }, auth: false });
       await setSession(session);
       router.replace('/home');
     } catch (e) {
@@ -102,15 +102,15 @@ export default function RegisterScreen() {
           </Txt>
           <Txt variant="title">Verify and set a password</Txt>
           <Txt variant="body" tone="secondary">
-            Enter the code sent by {sent.channel === 'email' ? 'email' : 'WhatsApp'} to {sent.destination}.
+            Enter the code we emailed to {sent.destination}. Check your spam folder if it has not arrived.
           </Txt>
         </View>
         {error ? <Notice tone="error" message={error} /> : null}
         <View style={styles.otp}>
           <OtpInput value={otp} onChange={setOtp} />
         </View>
-        <Field label="Password" secureTextEntry value={password} onChangeText={setPassword} hint="At least 8 characters" autoComplete="new-password" />
-        <Field label="Confirm password" secureTextEntry value={confirm} onChangeText={setConfirm} autoComplete="new-password" />
+        <Field label="Password" required secureTextEntry value={password} onChangeText={setPassword} hint="At least 8 characters" autoComplete="new-password" />
+        <Field label="Confirm password" required secureTextEntry value={confirm} onChangeText={setConfirm} autoComplete="new-password" />
         <Button label="Send a new code" variant="ghost" compact onPress={sendCode} disabled={busy} />
       </Screen>
     );
@@ -125,15 +125,30 @@ export default function RegisterScreen() {
         </Txt>
         <Txt variant="title">Your business</Txt>
         <Txt variant="body" tone="secondary">
-          Commission is paid weekly to the UPI ID you give here.
+          Commission is paid weekly to the UPI ID you give here. Fields marked * are required.
         </Txt>
       </View>
       {error ? <Notice tone="error" message={error} /> : null}
 
-      <Field label="Business name" value={form.name} onChangeText={set('name')} error={errors.name} placeholder="e.g. Sea Breeze Resort" />
-      <Field label="Contact person" value={form.contactName} onChangeText={set('contactName')} error={errors.contactName} autoComplete="name" />
+      <Field label="Business name" required value={form.name} onChangeText={set('name')} error={errors.name} placeholder="e.g. Sea Breeze Resort" />
+      <Field label="Contact person" required value={form.contactName} onChangeText={set('contactName')} error={errors.contactName} autoComplete="name" />
+      <Field
+        label="Email"
+        required
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="email"
+        textContentType="emailAddress"
+        placeholder="you@example.com"
+        value={form.email}
+        onChangeText={set('email')}
+        error={errors.email}
+        hint="You sign in with this email. We email your verification code here."
+      />
       <Field
         label="Mobile number (WhatsApp)"
+        required
         prefix="+91"
         keyboardType="phone-pad"
         maxLength={10}
@@ -141,25 +156,25 @@ export default function RegisterScreen() {
         onChangeText={(v) => set('mobile')(v.replace(/\D/g, ''))}
         error={errors.mobile}
       />
-      <Field label="Email (optional)" keyboardType="email-address" autoCapitalize="none" value={form.email} onChangeText={set('email')} error={errors.email} />
       <Field
         label="Business type"
+        required
         value={form.businessType}
         onChangeText={set('businessType')}
         error={errors.businessType}
         hint={BUSINESS_TYPES.join(' · ')}
         placeholder="e.g. Driver"
       />
-      <Field label="Address" value={form.address} onChangeText={set('address')} error={errors.address} multiline />
+      <Field label="Address" required value={form.address} onChangeText={set('address')} error={errors.address} multiline />
       <View style={styles.row}>
         <View style={styles.flex}>
-          <Field label="City" value={form.city} onChangeText={set('city')} error={errors.city} />
+          <Field label="City" required value={form.city} onChangeText={set('city')} error={errors.city} />
         </View>
         <View style={styles.flex}>
-          <Field label="Pincode" keyboardType="number-pad" maxLength={6} value={form.pincode} onChangeText={(v) => set('pincode')(v.replace(/\D/g, ''))} error={errors.pincode} />
+          <Field label="Pincode" required keyboardType="number-pad" maxLength={6} value={form.pincode} onChangeText={(v) => set('pincode')(v.replace(/\D/g, ''))} error={errors.pincode} />
         </View>
       </View>
-      <Field label="UPI ID for payouts" autoCapitalize="none" value={form.upiId} onChangeText={set('upiId')} error={errors.upiId} placeholder="name@bank" />
+      <Field label="UPI ID for payouts" required autoCapitalize="none" value={form.upiId} onChangeText={set('upiId')} error={errors.upiId} placeholder="name@bank" />
       <Field label="Referred by (optional)" value={form.referredBy} onChangeText={set('referredBy')} error={errors.referredBy} />
     </Screen>
   );

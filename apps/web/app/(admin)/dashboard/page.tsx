@@ -443,6 +443,32 @@ function DashboardView() {
             </div>
           </Panel>
 
+          {/* Merchant referral sales: their own line, then both programmes together */}
+          <Panel className="grid grid-cols-2 gap-px overflow-hidden bg-stone-150 lg:grid-cols-5" aria-label="Merchant Partner programme">
+            {[
+              {
+                label: 'Merchant partner sales',
+                value: d.merchantProgramme.period.billAmount,
+                hint: `${formatNumber(d.merchantProgramme.period.billCount)} bills, not in the figures above`,
+              },
+              { label: 'Merchant guest discounts', value: d.merchantProgramme.period.discountAmount, hint: 'Given by outlets' },
+              { label: 'Merchant commission', value: d.merchantProgramme.period.commissionAmount, hint: 'Earned by merchant partners' },
+              { label: 'Merchant sales before', value: d.merchantProgramme.previousPeriod.billAmount, hint: `The ${formatNumber(d.range.days)} days before` },
+              {
+                label: 'LMW + Merchant sales',
+                value: period!.billAmount + d.merchantProgramme.period.billAmount,
+                hint: `${formatNumber(period!.billCount + d.merchantProgramme.period.billCount)} bills together`,
+                total: true,
+              },
+            ].map((x) => (
+              <div key={x.label} className="bg-white px-5 py-4 last:col-span-2 lg:last:col-span-1">
+                <p className="text-xs text-stone-500">{x.label}</p>
+                <p className={cn('tabular mt-1 text-lg font-semibold', x.total ? 'text-maroon-800' : 'text-stone-900')}>{formatINRWhole(x.value)}</p>
+                <p className="mt-0.5 text-[11px] text-stone-500">{x.hint}</p>
+              </div>
+            ))}
+          </Panel>
+
           {/* KPI strip: one panel, four divided cells */}
           <Panel className="grid gap-px overflow-hidden bg-stone-150 sm:grid-cols-2 xl:grid-cols-4">
             <Kpi icon={Users} label="Partners" value={formatNumber(d.partners.total)} href={live ? '/partners' : undefined}>

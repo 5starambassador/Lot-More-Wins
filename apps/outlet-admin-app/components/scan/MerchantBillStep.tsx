@@ -7,6 +7,7 @@ import { Badge, Button, Divider, Field, IconMark, InfoRow, Notice, Panel, Txt } 
 import apiClient, { describeError, errorCode, isAuthError } from '../../lib/api';
 import { formatDateTime, formatINR, formatPercent, newIdempotencyKey, normalizeMobileInput } from '../../lib/format';
 import { colors, space } from '../../theme/tokens';
+import { OtherProgrammeNotice } from './OtherProgrammeNotice';
 
 const PREVIEW_DEBOUNCE_MS = 450;
 
@@ -25,7 +26,7 @@ export function MerchantCard({ scan, compact = false }: { scan: MerchantScanResu
             {[m.merchantCode, m.contactName, m.city].filter(Boolean).join(' · ')}
           </Txt>
         </View>
-        <Badge label="Merchant partner" tone="gold" />
+        {!compact && <Badge label="Merchant partner" tone="gold" />}
       </View>
       {!compact && (
         <>
@@ -33,12 +34,44 @@ export function MerchantCard({ scan, compact = false }: { scan: MerchantScanResu
           <View style={styles.cardRates}>
             <InfoRow label="Guest discount" value={formatPercent(scan.discountPercentage)} tone="success" />
             <Txt variant="caption" tone="muted">
-              Off the guest&apos;s total bill. The merchant partner earns a commission on it; nothing is charged to this outlet here.
+              Off the guest&apos;s total bill. The merchant partner earns {formatPercent(scan.commissionPercentage)} commission on it.
             </Txt>
           </View>
         </>
       )}
     </Panel>
+  );
+}
+
+/** The bill laid out like an LMW one: discount, the outlet's service charge and GST, then the whole-rupee total. */
+export function MerchantBreakdown({ bill }: { bill: MerchantBillPreview | MerchantOutletBill }) {
+  return (
+    <View style={styles.lines}>
+      <InfoRow label="Bill amount" value={formatINR(bill.billAmount)} />
+      <InfoRow
+        label={bill.belowMinimumBill ? 'Merchant discount' : `Merchant discount (${formatPercent(bill.discountPercentage)})`}
+        value={`− ${formatINR(bill.discountAmount)}`}
+        tone="success"
+      />
+      {bill.belowMinimumBill && (
+        <Txt variant="caption" tone="muted">
+          Below this outlet&apos;s minimum bill: no discount.
+        </Txt>
+      )}
+      <InfoRow label="After discount" value={formatINR(bill.taxableAmount)} />
+      {bill.serviceChargeAmount > 0 && <InfoRow label="Service charge" value={`+ ${formatINR(bill.serviceChargeAmount)}`} />}
+      <InfoRow
+        label={bill.gstPercentage > 0 ? `GST (${formatPercent(bill.gstPercentage)})` : 'GST'}
+        value={bill.gstPercentage > 0 ? `+ ${formatINR(bill.gstAmount)}` : 'Not charged'}
+      />
+      {bill.roundOffAmount !== 0 && (
+        <InfoRow label="Round off" value={`${bill.roundOffAmount > 0 ? '+' : '−'} ${formatINR(Math.abs(bill.roundOffAmount))}`} />
+      )}
+      <View style={styles.totalGap}>
+        <Divider />
+      </View>
+      <InfoRow label="Guest pays" value={formatINR(bill.finalAmount)} strong tone="gold" />
+    </View>
   );
 }
 
@@ -76,6 +109,8 @@ export function MerchantBillStep({
 
   const amount = Number(amountText.replace(/,/g, ''));
   const amountValid = amountText.trim() !== '' && Number.isFinite(amount) && amount > 0;
+  // Once the number is complete the server also checks today's LMW bills for this guest.
+  const guestMobile = normalizeMobileInput(mobileText) ?? undefined;
   const previewMatches = preview !== null && amountValid && preview.billAmount === Math.round(amount * 100) / 100;
 
   // A changed bill is a new attempt; the key only survives retries of the same bill.
@@ -93,7 +128,7 @@ export function MerchantBillStep({
     setPreviewing(true);
     const timer = setTimeout(() => {
       apiClient
-        .previewMerchantBill({ code: qrCode, billAmount: amount })
+        .previewMerchantBill({ code: qrCode, billAmount: amount, guestMobile })
         .then((res) => {
           if (mine !== seq.current) return;
           setPreview(res.data);
@@ -111,7 +146,7 @@ export function MerchantBillStep({
     }, PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [amountText, qrCode]);
+  }, [amountText, qrCode, guestMobile]);
 
   const submit = async () => {
     if (submitting) return;
@@ -192,25 +227,19 @@ export function MerchantBillStep({
         error={errors.amount}
         keyboardType="decimal-pad"
         placeholder="0.00"
-        hint="The guest's full bill before the merchant discount."
+        hint="The guest's full bill before the discount, service charge and GST."
         accessory={previewing ? <ActivityIndicator size="small" color={colors.gold} style={styles.spinner} /> : null}
       />
 
       {previewError && <Notice tone="error" title="Bill not accepted" message={previewError} />}
 
       {preview && previewMatches && (
-        <Panel style={styles.breakdown}>
-          <InfoRow label="Bill amount" value={formatINR(preview.billAmount)} />
-          <InfoRow
-            label={`Merchant discount (${formatPercent(preview.discountPercentage)})`}
-            value={`− ${formatINR(preview.discountAmount)}`}
-            tone="success"
-          />
-          <View style={styles.totalGap}>
-            <Divider />
-          </View>
-          <InfoRow label="Guest pays" value={formatINR(preview.finalAmount)} strong tone="gold" />
-        </Panel>
+        <>
+          <OtherProgrammeNotice bill={preview.otherProgrammeBill} />
+          <Panel style={styles.breakdown}>
+            <MerchantBreakdown bill={preview} />
+          </Panel>
+        </>
       )}
 
       {submitError && <Notice tone="error" title="Bill not completed" message={submitError} onDismiss={() => setSubmitError(null)} />}
@@ -252,13 +281,7 @@ export function MerchantBillDone({ bill, replayed, onNext }: { bill: MerchantOut
 
       <Panel style={styles.breakdown}>
         <InfoRow label="Bill number" value={bill.billNumber} />
-        <InfoRow label="Bill amount" value={formatINR(bill.billAmount)} />
-        <InfoRow
-          label={`Merchant discount (${formatPercent(bill.discountPercentage)})`}
-          value={`− ${formatINR(bill.discountAmount)}`}
-          tone="success"
-        />
-        <InfoRow label="Guest pays" value={formatINR(bill.finalAmount)} strong tone="gold" />
+        <MerchantBreakdown bill={bill} />
         <Txt variant="caption" tone="muted" style={styles.doneMeta}>
           {formatDateTime(bill.createdAt)} · {bill.merchantCode} · guest +91 {bill.guestMobile}
         </Txt>
@@ -277,6 +300,7 @@ const styles = StyleSheet.create({
   sectionTitle: { marginTop: space.xs },
   intro: { marginTop: space.xxs, marginBottom: space.lg },
   spinner: { marginRight: space.md },
+  lines: { gap: space.xs },
   breakdown: { marginBottom: space.lg, gap: space.xs },
   totalGap: { marginVertical: space.xs },
   actions: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },

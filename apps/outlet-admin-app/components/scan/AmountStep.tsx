@@ -9,6 +9,7 @@ import { Button, Divider, Field, IconMark, InfoRow, Notice, Panel, Txt } from '.
 import apiClient, { describeError, errorCode, isAuthError } from '../../lib/api';
 import { birthdayBonusLabel, referralRewardLabel, formatINR, formatPercent, formatPoints, newIdempotencyKey, walletCapText } from '../../lib/format';
 import { colors, fonts, radius, space } from '../../theme/tokens';
+import { OtherProgrammeNotice } from './OtherProgrammeNotice';
 
 const PREVIEW_DEBOUNCE_MS = 450;
 
@@ -533,6 +534,8 @@ export function AmountStep({
 
       {notice && <Notice tone="warning" message={notice} onDismiss={() => setNotice(null)} />}
       {error && <Notice tone="error" message={error} onDismiss={() => setError(null)} />}
+
+      <OtherProgrammeNotice bill={preview?.otherProgrammeBill} />
 
       {preview ? (
         <Panel style={styles.section}>

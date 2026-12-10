@@ -2,7 +2,9 @@ import { NextRequest } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { merchantDeleteAccountSchema, merchantProfileUpdateSchema } from '@lotmorewins/validation';
 import prisma from '@/lib/prisma';
-import { deleteMerchantAccount, requireMerchant, toMerchantProfile } from '@/lib/merchants';
+import { deleteMerchantAccount, requireMerchant, toMerchantProfile, verifyMerchantPassword } from '@/lib/merchants';
+import { emailUpiChanged } from '@/lib/merchant-emails';
+import { assertLoginAllowed, clientIp, recordLoginFailure } from '@/lib/login-rate-limit';
 import { fail, handleRouteError, ok, readJson, validationError } from '@/lib/api-response';
 
 export const dynamic = 'force-dynamic';
@@ -16,14 +18,30 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** PATCH /api/merchant/me — update contact details and the payout UPI ID (business name and mobile stay fixed). */
+/** PATCH /api/merchant/me — update contact details and the payout UPI ID (business name, mobile and sign-in email stay fixed). */
 export async function PATCH(req: NextRequest) {
   try {
     const merchant = await requireMerchant(req);
     const parsed = merchantProfileUpdateSchema.safeParse(await readJson(req));
     if (!parsed.success) return validationError(parsed.error);
+    const { currentPassword, ...changes } = parsed.data;
+    // Payouts go to the UPI ID, so changing it needs the password, tells the owner and holds payouts for 24 hours.
+    const upiChanged = changes.upiId !== undefined && changes.upiId !== merchant.upiId;
+    if (upiChanged) {
+      if (!currentPassword) return fail(422, 'Enter your password to change the UPI ID.', 'PASSWORD_REQUIRED');
+      const ip = clientIp(req);
+      await assertLoginAllowed('merchant', merchant.email ?? merchant.id, ip);
+      if (!(await verifyMerchantPassword(merchant, currentPassword))) {
+        await recordLoginFailure('merchant', merchant.email ?? merchant.id, ip);
+        return fail(422, 'That password is not correct.', 'INVALID_PASSWORD');
+      }
+    }
     try {
-      const updated = await prisma.merchantPartner.update({ where: { id: merchant.id }, data: parsed.data });
+      const updated = await prisma.merchantPartner.update({
+        where: { id: merchant.id },
+        data: { ...changes, ...(upiChanged ? { upiChangedAt: new Date() } : {}) },
+      });
+      if (upiChanged && updated.upiId) emailUpiChanged(updated, updated.upiId, false);
       return ok(toMerchantProfile(updated), 200, 'Profile updated');
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {

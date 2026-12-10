@@ -38,6 +38,7 @@ import {
 } from './outlet-offers';
 import { rupeeValueOf } from './points';
 import { resolveCouponForBill, type ResolvedCoupon } from './coupons';
+import { checkOtherProgramme, lockPersonAtOutlet } from './cross-programme';
 
 /**
  * Billing engine. Everything that affects money, points or eligibility is decided here,
@@ -839,7 +840,7 @@ export async function previewBill(
     ? await resolveCouponForBill(prisma, outlet.id, input.couponCode, input.billAmount)
     : undefined;
   const { ctx } = await buildContext(prisma, settings, qr, input.customer, outlet.id);
-  return calculateBill(
+  const calc = calculateBill(
     settings,
     ctx,
     input.billAmount,
@@ -847,6 +848,8 @@ export async function previewBill(
     input.flatDiscount,
     resolvedCoupon ? appliedCouponTerms(resolvedCoupon) : undefined
   );
+  const mobile = input.customer?.mobile ?? qr.partner!.mobile;
+  return { ...calc, otherProgrammeBill: await checkOtherProgramme(prisma, 'LMW', outlet.id, mobile, input.billAmount) };
 }
 
 const partnerSelect = {
@@ -1065,6 +1068,10 @@ export async function createBill(
             'DUPLICATE_BILL'
           );
         }
+        // The same meal must not also be a merchant referral bill.
+        const billedMobile = input.customer?.mobile ?? qr.partner!.mobile;
+        await lockPersonAtOutlet(tx, outlet.id, billedMobile);
+        await checkOtherProgramme(tx, 'LMW', outlet.id, billedMobile, input.billAmount);
 
         // Settings and the outlet's offers are read inside the transaction; this bill is calculated
         // and stored with exactly these values.

@@ -8,11 +8,17 @@ const mobile = z
   .transform((v) => v.replace(/\D/g, '').slice(-10))
   .pipe(z.string().regex(/^[6-9]\d{9}$/, 'Please enter a valid 10-digit mobile number'));
 
-const optionalEmail = z
-  .union([z.literal(''), z.string().trim().toLowerCase().email('Please enter a valid email address')])
-  .optional()
-  .nullable()
-  .transform((v) => (v ? v : null));
+/**
+ * The merchant's sign-in identity: registration and password-reset codes are emailed here.
+ * Not editable in the app (a typo would lock the merchant out); the Super Admin can change it.
+ */
+const email = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1, 'Please enter your email address')
+  .max(254, 'Email is too long')
+  .email('Please enter a valid email address');
 
 export const merchantPasswordSchema = z
   .string()
@@ -31,11 +37,11 @@ export const merchantUpiSchema = z
 
 const text = (label: string, max = 120) => z.string().trim().min(2, `Please enter ${label}`).max(max, `${label} is too long`);
 
+/** Codes go by email only for now. Registration also sends the mobile, so a taken number is caught before the code. */
 export const merchantOtpRequestSchema = z.object({
-  mobile,
+  email,
   purpose: z.enum(['register', 'reset']),
-  /** Registration in email mode: where to send the code. */
-  email: optionalEmail,
+  mobile: mobile.optional(),
   name: z.string().trim().max(120).optional(),
 });
 
@@ -43,7 +49,7 @@ export const merchantRegisterSchema = z.object({
   name: text('your business name'),
   contactName: text('the contact person'),
   mobile,
-  email: optionalEmail,
+  email,
   businessType: text('the business type', 60),
   address: text('the address', 300),
   city: text('the city', 80),
@@ -55,12 +61,12 @@ export const merchantRegisterSchema = z.object({
 });
 
 export const merchantLoginSchema = z.object({
-  mobile,
+  email,
   password: z.string().min(1, 'Please enter your password').max(200),
 });
 
 export const merchantResetPasswordSchema = z.object({
-  mobile,
+  email,
   otp,
   password: merchantPasswordSchema,
 });
@@ -68,12 +74,13 @@ export const merchantResetPasswordSchema = z.object({
 export const merchantProfileUpdateSchema = z
   .object({
     contactName: text('the contact person'),
-    email: optionalEmail,
     businessType: text('the business type', 60),
     address: text('the address', 300),
     city: text('the city', 80),
     pincode: z.string().trim().regex(/^\d{6}$/, 'Please enter a 6-digit pincode'),
     upiId: merchantUpiSchema,
+    /** Needed only when the UPI ID changes: payouts go there. */
+    currentPassword: z.string().min(1, 'Please enter your password').max(200),
   })
   .partial()
   .strict();
@@ -113,6 +120,8 @@ export const merchantBillPreviewSchema = z
   .object({
     code: merchantCodeInput,
     billAmount: merchantBillAmount,
+    /** Once entered: also checks whether this guest already has an LMW bill here today. */
+    guestMobile: mobile.optional(),
   })
   .strict();
 
@@ -132,6 +141,11 @@ export const merchantOutletBillListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   range: z.enum(['today', 'all']).default('all'),
+});
+
+/** Outlet Admin billing history: LMW and merchant bills together by default. */
+export const outletHistoryQuerySchema = merchantOutletBillListQuerySchema.extend({
+  programme: z.enum(['all', 'lmw', 'merchant']).default('all'),
 });
 
 // ============================================================================
@@ -173,7 +187,8 @@ const adminMerchantFields = {
   name: text('the business name'),
   contactName: optionalText(120),
   mobile,
-  email: optionalEmail,
+  /** The merchant signs in with it, so it can be changed but never left empty. */
+  email,
   businessType: optionalText(60),
   address: optionalText(300),
   city: optionalText(80),
@@ -230,7 +245,13 @@ export const adminMerchantBillListQuerySchema = z.object({
   format: z.enum(['json', 'csv']).default('json'),
 });
 
-export const adminMerchantReportQuerySchema = z.object({ from: dateParam, to: dateParam });
+/** format=csv: the outlet statement — sales and commission per outlet for the dates. */
+export const adminMerchantReportQuerySchema = z.object({ from: dateParam, to: dateParam, format: z.enum(['json', 'csv']).default('json') });
+
+/** Cancelling a merchant bill: the reason is kept on the bill. */
+export const adminMerchantBillCancelSchema = z
+  .object({ reason: z.string().trim().min(3, 'Please give a reason').max(300) })
+  .strict();
 
 const appUrl = z
   .union([z.literal(''), z.string().trim().url('Please enter a valid link').max(500)])
@@ -306,7 +327,7 @@ export const adminMerchantPayoutListQuerySchema = z.object({
   format: z.enum(['json', 'xlsx']).default('json'),
 });
 
-/** A payout outside the weekly run. No amount = the whole wallet balance. */
+/** A payout outside the weekly run. No amount = the whole wallet balance. A suspended partner needs a note. */
 export const adminMerchantManualPayoutSchema = z
   .object({
     amount: z
@@ -316,6 +337,7 @@ export const adminMerchantManualPayoutSchema = z
       .max(1_000_000, 'Amount is too large')
       .refine(twoDecimals, 'Amount can have at most 2 decimal places')
       .optional(),
+    note: z.string().trim().min(3, 'Please give a reason').max(300).optional(),
   })
   .strict();
 

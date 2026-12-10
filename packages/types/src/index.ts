@@ -2,6 +2,8 @@
  * Lot More Wins — Shared Domain & API Types
  */
 
+import type { AdminMerchantBill, AdminMerchantListItem, OtherProgrammeBill } from './merchant';
+
 // ============================================================================
 // Common & API Response Types
 // ============================================================================
@@ -483,6 +485,8 @@ export interface DeletionImpact {
   pointsEntries: number;
   /** Outlet only: its outlet admin logins. */
   outletAdmins?: number;
+  /** Outlet only: merchant bills made there. They are kept (merchants were paid on them), without the outlet. */
+  merchantBillsKept?: number;
 }
 
 export interface Outlet extends Timestamps {
@@ -890,6 +894,8 @@ export interface BillCreatePayload extends BillPreviewPayload {
 }
 
 export interface BillCalculation {
+  /** Preview only: this person already has a merchant bill here today for another amount. Missing on older servers. */
+  otherProgrammeBill?: OtherProgrammeBill | null;
   transactionType: BillTransactionType;
   isFirstTime: boolean;
   billAmount: number;
@@ -1699,6 +1705,11 @@ export interface AdminDashboard {
     pointsRatio: { points: number; rupees: number };
   };
   notifications: Record<BillNotificationStatus, number>;
+  /** Merchant referral bills in the period (cancelled bills left out): separate from the LMW figures above. */
+  merchantProgramme: {
+    period: MerchantSalesTotals;
+    previousPeriod: MerchantSalesTotals;
+  };
   topOutlets: {
     id: ID;
     name: string;
@@ -1716,10 +1727,20 @@ export interface AdminDashboard {
   };
 }
 
-/** Dashboard search: partners and outlets matching one query. */
+export interface MerchantSalesTotals {
+  billCount: number;
+  billAmount: number;
+  discountAmount: number;
+  finalAmount: number;
+  commissionAmount: number;
+}
+
+/** Dashboard search: partners, outlets and merchant partners matching one query. */
 export interface AdminSearchResult {
   partners: AdminPartnerListItem[];
   outlets: AdminOutlet[];
+  /** Merchant partners; empty for admins without the Merchant partners page. */
+  merchants: AdminMerchantListItem[];
 }
 
 export type AdminPartnerSort = 'newest' | 'oldest' | 'name';
@@ -1961,16 +1982,30 @@ export interface AdminTransactionListQuery {
   partnerId?: string;
   type?: BillTransactionType;
   notification?: BillNotificationStatus;
+  /**
+   * all: LMW and merchant bills in one list (`rows`). merchant: merchant bills only. Left out or
+   * lmw: LMW bills only. The partner, type and message filters exist only on LMW bills, so using one
+   * leaves merchant bills out.
+   */
+  programme?: 'all' | 'lmw' | 'merchant';
   range?: AdminTransactionRange;
   /** Explicit date range; combined with `range` when both are given. */
   from?: string;
   to?: string;
 }
 
+export type AdminTransactionRow = { programme: 'LMW'; bill: BillRecord } | { programme: 'MERCHANT'; bill: AdminMerchantBill };
+
 export interface AdminTransactionPage {
+  /** The LMW bills of this page. */
   bills: BillRecord[];
+  /** Every bill of this page, LMW and merchant, newest first. */
+  rows: AdminTransactionRow[];
   meta: PaginationMeta;
+  /** LMW bills matching the filter. */
   summary: BillTotals;
+  /** Merchant bills matching the filter (cancelled bills left out). */
+  merchantSummary: MerchantSalesTotals;
 }
 
 // ============================================================================
@@ -2089,6 +2124,8 @@ export interface WeeklyPayoutRunResult {
   skippedNoUpi: number;
   /** Already had a Pending payout, or this week's payout exists. */
   skippedExisting: number;
+  /** Merchants only: the UPI ID was changed less than 24 hours ago. */
+  skippedUpiHold?: number;
 }
 
 // ============================================================================

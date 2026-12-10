@@ -758,8 +758,9 @@ export const adminTransactionListQuerySchema = paginationQuerySchema
   .extend({
     outletId: z.string().uuid().optional(),
     partnerId: z.string().uuid().optional(),
-    type: z.enum(['DIRECT_PARTNER', 'REFERRAL']).optional(),
+    type: z.enum(['DIRECT_PARTNER', 'REFERRAL', 'WALLET_REDEEM']).optional(),
     notification: z.enum(['PENDING', 'SENT', 'FAILED', 'SKIPPED']).optional(),
+    programme: z.enum(['all', 'lmw', 'merchant']).default('lmw'),
     range: z.enum(['today', '7d', '30d', 'all']).default('all'),
     ...adminFilterFields,
   })

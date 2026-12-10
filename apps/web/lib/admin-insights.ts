@@ -13,12 +13,14 @@ import type {
   AdminPartnerListItem,
   AdminPartnerSort,
   AdminTransactionRange,
+  AdminTransactionRow,
   AdminTrendPoint,
   BillNotificationStatus,
   BillRecord,
   BillTotals,
   BillTransactionType,
   DailySalesPoint,
+  MerchantSalesTotals,
   OutletStatus,
   PartnerStatus,
 } from '@lotmorewins/types';
@@ -33,6 +35,8 @@ import { adminOutletInclude, serializeAdminOutlet } from './outlets';
 import { CSV_MAX_ROWS, csvDateTime, toCsv, type CsvColumn } from './admin-csv';
 import { sampleDashboard } from './dashboard-sample';
 import { BILL_TYPE_LABEL } from './admin-labels';
+import { mergedPage } from './cross-programme';
+import { adminBillInclude, listMerchants, toAdminBill } from './merchant-admin';
 
 /**
  * Read-only aggregates for the Super Admin panel. Nothing here writes; every figure is
@@ -407,6 +411,25 @@ function rangeStart(range: AdminTransactionRange): Date | null {
   return new Date(today.getTime() - (range === '7d' ? 6 : 29) * DAY_MS);
 }
 
+/** Merchant bill totals; cancelled bills are always left out. */
+async function merchantTotals(where: Prisma.MerchantBillWhereInput): Promise<MerchantSalesTotals> {
+  const t = await prisma.merchantBill.aggregate({
+    where: { AND: [where, { cancelledAt: null }] },
+    _count: { _all: true },
+    _sum: { billAmount: true, discountAmount: true, finalAmount: true, commissionAmount: true },
+  });
+  return {
+    billCount: t._count._all,
+    billAmount: n(t._sum.billAmount),
+    discountAmount: n(t._sum.discountAmount),
+    finalAmount: n(t._sum.finalAmount),
+    commissionAmount: n(t._sum.commissionAmount),
+  };
+}
+
+const NO_MERCHANT_SALES: MerchantSalesTotals = { billCount: 0, billAmount: 0, discountAmount: 0, finalAmount: 0, commissionAmount: 0 };
+
+/** LMW bills, merchant referral bills, or both as one list (`programme`), newest first, with totals for each. */
 export async function listTransactions(
   query: Paging &
     AdminDateRangeQuery & {
@@ -415,6 +438,7 @@ export async function listTransactions(
       partnerId?: string;
       type?: BillTransactionType;
       notification?: BillNotificationStatus;
+      programme?: 'all' | 'lmw' | 'merchant';
       range: AdminTransactionRange;
     },
   all = false
@@ -460,16 +484,83 @@ export async function listTransactions(
   }
   const where: Prisma.BillWhereInput = and.length ? { AND: and } : {};
 
-  const [bills, summary] = await Promise.all([
-    prisma.bill.findMany({
-      where,
-      include: billInclude,
-      orderBy: { createdAt: 'desc' },
-      ...pageOf(query, all),
-    }),
-    billTotals(where),
+  const programme = query.programme ?? 'lmw';
+  if (programme === 'lmw') {
+    const [rows, summary] = await Promise.all([
+      prisma.bill.findMany({
+        where,
+        include: billInclude,
+        orderBy: { createdAt: 'desc' },
+        ...pageOf(query, all),
+      }),
+      billTotals(where),
+    ]);
+    const bills = rows.map(serializeBill);
+    return {
+      total: summary.billCount,
+      bills,
+      rows: bills.map((bill): AdminTransactionRow => ({ programme: 'LMW', bill })),
+      summary,
+      merchantSummary: NO_MERCHANT_SALES,
+    };
+  }
+
+  // Merchant bills have no partner, type or message status, so such a filter leaves them out.
+  const lmwOnlyFilter = Boolean(query.partnerId || query.type || query.notification);
+  const merchantWhere: Prisma.MerchantBillWhereInput = {
+    AND: [
+      ...(since ? [{ createdAt: { gte: since } }] : []),
+      ...(dates ? [{ createdAt: dates }] : []),
+      ...(query.outletId ? [{ outletId: query.outletId }] : []),
+      ...(search
+        ? [
+            {
+              OR: [
+                { billNumber: { contains: search, mode: 'insensitive' as const } },
+                { guest: { OR: [{ name: { contains: search, mode: 'insensitive' as const } }, { mobile: { contains: search } }] } },
+                {
+                  merchantPartner: {
+                    OR: [
+                      { name: { contains: search, mode: 'insensitive' as const } },
+                      { merchantCode: { contains: search, mode: 'insensitive' as const } },
+                    ],
+                  },
+                },
+              ],
+            },
+          ]
+        : []),
+    ],
+  };
+  const withLmw = programme === 'all';
+  const order = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+  const ref = { select: { id: true, createdAt: true }, orderBy: order };
+  const [refs, summary, merchantCount, merchantSummary] = await Promise.all([
+    mergedPage(
+      all ? { page: 1, limit: CSV_MAX_ROWS } : query,
+      withLmw ? (take) => prisma.bill.findMany({ where, ...ref, take }) : null,
+      lmwOnlyFilter ? null : (take) => prisma.merchantBill.findMany({ where: merchantWhere, ...ref, take })
+    ),
+    billTotals(withLmw ? where : { id: { in: [] } }),
+    lmwOnlyFilter ? 0 : prisma.merchantBill.count({ where: merchantWhere }),
+    lmwOnlyFilter ? NO_MERCHANT_SALES : merchantTotals(merchantWhere),
   ]);
-  return { total: summary.billCount, bills: bills.map(serializeBill), summary };
+  const ids = (p: 'LMW' | 'MERCHANT') => refs.filter((r) => r.programme === p).map((r) => r.id);
+  const [lmwRows, merchantRows] = await Promise.all([
+    prisma.bill.findMany({ where: { id: { in: ids('LMW') } }, include: billInclude }),
+    prisma.merchantBill.findMany({ where: { id: { in: ids('MERCHANT') } }, include: adminBillInclude }),
+  ]);
+  const byId = new Map<string, AdminTransactionRow>();
+  for (const b of lmwRows) byId.set(b.id, { programme: 'LMW', bill: serializeBill(b) });
+  for (const b of merchantRows) byId.set(b.id, { programme: 'MERCHANT', bill: toAdminBill(b) });
+  const rows = refs.flatMap((r) => byId.get(r.id) ?? []);
+  return {
+    total: summary.billCount + merchantCount,
+    bills: rows.flatMap((r) => (r.programme === 'LMW' ? [r.bill] : [])),
+    rows,
+    summary,
+    merchantSummary,
+  };
 }
 
 const BILL_CSV: CsvColumn<BillRecord>[] = [
@@ -515,8 +606,36 @@ const BILL_CSV: CsvColumn<BillRecord>[] = [
 ];
 
 export async function transactionsCsv(query: Parameters<typeof listTransactions>[0]): Promise<string> {
-  return toCsv(BILL_CSV, (await listTransactions(query, true)).bills);
+  const { bills, rows } = await listTransactions(query, true);
+  if ((query.programme ?? 'lmw') === 'lmw') return toCsv(BILL_CSV, bills);
+  return toCsv(MIXED_CSV, rows);
 }
+
+/** Both programmes in one file: the columns they share. The LMW-only export keeps every LMW column. */
+const MIXED_CSV: CsvColumn<AdminTransactionRow>[] = [
+  { header: 'Programme', value: (r) => (r.programme === 'LMW' ? 'Lot More Wins' : 'Merchant') },
+  { header: 'Bill number', value: (r) => r.bill.billNumber },
+  { header: 'Date (IST)', value: (r) => csvDateTime(r.bill.createdAt) },
+  { header: 'Outlet', value: (r) => (r.programme === 'LMW' ? r.bill.outlet.name : r.bill.outletName) },
+  { header: 'Type', value: (r) => (r.programme === 'LMW' ? BILL_TYPE_LABEL[r.bill.transactionType] : 'Merchant guest') },
+  {
+    header: 'Partner / merchant',
+    value: (r) => (r.programme === 'LMW' ? (r.bill.partner ?? r.bill.referrerPartner)?.name : r.bill.merchantName),
+  },
+  {
+    header: 'Partner / merchant code',
+    value: (r) => (r.programme === 'LMW' ? (r.bill.partner ?? r.bill.referrerPartner)?.partnerCode : r.bill.merchantCode),
+  },
+  { header: 'Customer', value: (r) => (r.programme === 'LMW' ? r.bill.customer?.name : r.bill.guestName) },
+  { header: 'Customer mobile', value: (r) => (r.programme === 'LMW' ? r.bill.customer?.mobile : r.bill.guestMobile) },
+  { header: 'Bill amount', value: (r) => r.bill.billAmount },
+  { header: 'Discount amount', value: (r) => r.bill.discountAmount },
+  { header: 'Amount after discount', value: (r) => r.bill.taxableAmount },
+  { header: 'GST amount', value: (r) => r.bill.gstAmount },
+  { header: 'Final payable', value: (r) => r.bill.finalAmount },
+  { header: 'Merchant commission', value: (r) => (r.programme === 'LMW' ? '' : r.bill.commissionAmount) },
+  { header: 'Status', value: (r) => (r.programme === 'MERCHANT' && r.bill.cancelledAt ? 'Cancelled' : 'Completed') },
+];
 
 // ============================================================================
 // Single partner: activity log
@@ -1092,7 +1211,7 @@ export async function getDashboard(query: AdminDashboardQuery = {}): Promise<Adm
     dashboardTrend(start, end, from, to, monthly, outletSql),
     dailySales(30, outletSql),
   ]);
-  const [topOutlets, topReferrers, redeemed, shares, recentBills, recentPartners] = await Promise.all([
+  const [topOutlets, topReferrers, redeemed, shares, recentBills, recentPartners, merchantPeriod, merchantPrevious] = await Promise.all([
     prisma.$queryRaw<
       {
         id: string;
@@ -1138,6 +1257,8 @@ export async function getDashboard(query: AdminDashboardQuery = {}): Promise<Adm
       take: 6,
     }),
     listPartners({ page: 1, limit: 5, sort: 'newest' }),
+    merchantTotals(inPeriod),
+    merchantTotals({ createdAt: { gte: previousStart, lt: start }, ...atOutlet }),
   ]);
 
   const activeOutlets = outletsByStatus.find((o) => o.status === 'ACTIVE')?._count._all ?? 0;
@@ -1234,6 +1355,7 @@ export async function getDashboard(query: AdminDashboardQuery = {}): Promise<Adm
       FAILED: num(pr.notif_failed ?? 0),
       SKIPPED: num(pr.notif_skipped ?? 0),
     },
+    merchantProgramme: { period: merchantPeriod, previousPeriod: merchantPrevious },
     topOutlets: topOutlets.map((o) => ({
       id: o.id,
       name: o.name,
@@ -1285,6 +1407,11 @@ export async function dashboardCsv(query: AdminDashboardQuery = {}): Promise<str
     { metric: 'Attributed sales (INR)', value: m.attributedSales },
     { metric: 'Gross sales (INR)', value: d.period.billAmount },
     { metric: 'Discounts given (INR)', value: d.period.discountAmount },
+    { metric: 'Merchant programme: bills', value: d.merchantProgramme.period.billCount },
+    { metric: 'Merchant programme: gross sales (INR)', value: d.merchantProgramme.period.billAmount },
+    { metric: 'Merchant programme: guest discounts (INR)', value: d.merchantProgramme.period.discountAmount },
+    { metric: 'Merchant programme: commission (INR)', value: d.merchantProgramme.period.commissionAmount },
+    { metric: 'LMW + Merchant gross sales (INR)', value: d.period.billAmount + d.merchantProgramme.period.billAmount },
     { metric: 'Referral QR shares', value: d.referrals.shares },
     { metric: 'Referral rewards used', value: d.referrals.rewardsUsed },
     { metric: 'Points credited', value: d.pointsFlow.credited },
@@ -1323,11 +1450,14 @@ export async function dashboardCsv(query: AdminDashboardQuery = {}): Promise<str
 const SEARCH_RESULTS_PER_KIND = 6;
 
 /**
- * Dashboard search: the best few partners and outlets matching one query, limited to the
+ * Dashboard search: the best few partners, outlets and merchant partners matching one query, limited to the
  * kinds the signed-in admin may open.
  */
-export async function adminSearch(q: string, allowed: { partners: boolean; outlets: boolean }): Promise<AdminSearchResult> {
-  const [partners, outlets] = await Promise.all([
+export async function adminSearch(
+  q: string,
+  allowed: { partners: boolean; outlets: boolean; merchants: boolean }
+): Promise<AdminSearchResult> {
+  const [partners, outlets, merchants] = await Promise.all([
     allowed.partners
       ? listPartners({
           page: 1,
@@ -1337,6 +1467,7 @@ export async function adminSearch(q: string, allowed: { partners: boolean; outle
         }).then((r) => r.partners)
       : [],
     allowed.outlets ? listOutlets({ search: q }) : [],
+    allowed.merchants ? listMerchants({ page: 1, limit: SEARCH_RESULTS_PER_KIND, search: q, format: 'json' }).then((r) => r.merchants) : [],
   ]);
-  return { partners, outlets: outlets.slice(0, SEARCH_RESULTS_PER_KIND) };
+  return { partners, outlets: outlets.slice(0, SEARCH_RESULTS_PER_KIND), merchants };
 }

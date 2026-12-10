@@ -114,6 +114,16 @@ export default function MerchantLink() {
                 </ul>
               )}
             </section>
+
+            <section className="mt-10 rounded-2xl border border-gilt/30 bg-white/[0.04] p-5 text-left">
+              <h2 className="text-lg font-semibold">Come here often?</h2>
+              <p className="mt-2 text-sm font-light text-ivory-muted">
+                Get your own Lot More Wins partner app: discounts on your bills, and rewards when friends use your QR.
+              </p>
+              <Link to="/download" className="btn-gold mt-5 w-full justify-center">
+                Join Lot More Wins
+              </Link>
+            </section>
           </>
         )}
       </main>

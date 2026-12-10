@@ -58,3 +58,6 @@ Thumbs.db
 
 # Built APK and AAB files (too large for GitHub)
 /_bundle-builds/
+
+# Copy of the HOPE Hub merchants removed from the TEST database (personal details)
+/hope-merchants-backup/

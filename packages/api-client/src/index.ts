@@ -110,7 +110,10 @@ import type {
   AdminMerchantReport,
   MerchantBillCreated,
   MerchantBillPreview,
+  MerchantOutletBill,
   MerchantOutletBillList,
+  OutletHistoryFilter,
+  OutletHistoryPage,
   MerchantProgramSettings,
   MerchantScanResult,
   MerchantStatus,
@@ -606,6 +609,11 @@ export class ApiClient {
     return this.get('/admin/merchants/bills', { params: { ...query } });
   }
 
+  /** Cancels a merchant bill: it stays on record, leaves every total, and its commission is taken back. */
+  public cancelAdminMerchantBill(billId: string, reason: string): Promise<ApiResponse<AdminMerchantBill>> {
+    return this.post<ApiResponse<AdminMerchantBill>>(`/admin/merchants/bills/${encodeURIComponent(billId)}/cancel`, { reason });
+  }
+
   public getMerchantProgramSettings(): Promise<ApiResponse<MerchantProgramSettings>> {
     return this.get<ApiResponse<MerchantProgramSettings>>('/admin/merchants/settings');
   }
@@ -654,8 +662,8 @@ export class ApiClient {
   }
 
   /** A payout outside the weekly run: the amount given, or the whole wallet balance. */
-  public createAdminMerchantPayout(merchantId: string, amount?: number): Promise<ApiResponse<AdminMerchantPayout>> {
-    return this.post<ApiResponse<AdminMerchantPayout>>(`/admin/merchants/${encodeURIComponent(merchantId)}/payouts`, amount != null ? { amount } : {});
+  public createAdminMerchantPayout(merchantId: string, payload: { amount?: number; note?: string } = {}): Promise<ApiResponse<AdminMerchantPayout>> {
+    return this.post<ApiResponse<AdminMerchantPayout>>(`/admin/merchants/${encodeURIComponent(merchantId)}/payouts`, payload);
   }
 
   /** Cancels a Pending payout; its amount goes back into the wallet. */
@@ -670,7 +678,7 @@ export class ApiClient {
     return this.post<ApiResponse<MerchantScanResult>>('/outlet/merchant/scan', { code });
   }
 
-  public previewMerchantBill(payload: { code: string; billAmount: number }): Promise<ApiResponse<MerchantBillPreview>> {
+  public previewMerchantBill(payload: { code: string; billAmount: number; guestMobile?: string }): Promise<ApiResponse<MerchantBillPreview>> {
     return this.post<ApiResponse<MerchantBillPreview>>('/outlet/merchant/bills/preview', payload);
   }
 
@@ -682,6 +690,17 @@ export class ApiClient {
     idempotencyKey: string;
   }): Promise<ApiResponse<MerchantBillCreated>> {
     return this.post<ApiResponse<MerchantBillCreated>>('/outlet/merchant/bills', payload, { timeoutMs: 30000 });
+  }
+
+  public getMerchantBillForOutlet(id: string): Promise<ApiResponse<MerchantOutletBill>> {
+    return this.get<ApiResponse<MerchantOutletBill>>(`/outlet/merchant/bills/${encodeURIComponent(id)}`);
+  }
+
+  /** LMW and merchant bills of this outlet in one list, newest first. */
+  public getOutletHistory(
+    query: { page?: number; limit?: number; range?: 'today' | 'all'; programme?: OutletHistoryFilter } = {}
+  ): Promise<ApiResponse<OutletHistoryPage>> {
+    return this.get<ApiResponse<OutletHistoryPage>>('/outlet/history', { params: { ...query } });
   }
 
   public listMerchantBillsForOutlet(query: { page?: number; limit?: number; range?: 'today' | 'all' } = {}): Promise<ApiResponse<MerchantOutletBillList>> {
@@ -907,7 +926,8 @@ export interface AdminMerchantPayload {
   name: string;
   contactName?: string | null;
   mobile: string;
-  email?: string | null;
+  /** The merchant signs in with it. */
+  email: string;
   businessType?: string | null;
   address?: string | null;
   city?: string | null;

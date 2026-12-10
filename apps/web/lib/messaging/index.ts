@@ -1,7 +1,7 @@
 import { EmailProvider } from './email-provider';
 import { WhatsAppProvider } from './whatsapp-provider';
 import { envMessagingMode, getStoredMessagingMode } from '../settings';
-import type { MessagingMode, SendOtpOptions, SendInvoiceOptions, MessagingResult } from './types';
+import type { MessagingMode, NoticeEmail, SendOtpOptions, SendInvoiceOptions, MessagingResult } from './types';
 
 export * from './types';
 
@@ -54,6 +54,11 @@ export class MessagingService {
     }
 
     return this.emailProvider.sendInvoice(options);
+  }
+
+  /** Service 3: account notices (merchant partners). Always by email, whatever the messaging mode. */
+  public sendNotice(notice: NoticeEmail): Promise<MessagingResult> {
+    return this.emailProvider.sendNotice(notice);
   }
 }
 

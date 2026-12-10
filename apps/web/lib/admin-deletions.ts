@@ -71,13 +71,14 @@ async function requireOutlet(db: Tx | typeof prisma, id: string) {
 
 export async function outletDeletionImpact(id: string): Promise<DeletionImpact> {
   await requireOutlet(prisma, id);
-  const [bills, redemptions, pointsEntries, outletAdmins] = await Promise.all([
+  const [bills, redemptions, pointsEntries, outletAdmins, merchantBillsKept] = await Promise.all([
     prisma.bill.count({ where: { outletId: id } }),
     prisma.pointsRedemption.count({ where: { outletId: id } }),
     prisma.pointsEntry.count({ where: { bill: { outletId: id } } }),
     prisma.outletAdmin.count({ where: { outletId: id } }),
+    prisma.merchantBill.count({ where: { outletId: id } }),
   ]);
-  return { bills, redemptions, pointsEntries, outletAdmins };
+  return { bills, redemptions, pointsEntries, outletAdmins, merchantBillsKept };
 }
 
 export async function deleteOutlet(id: string): Promise<DeletionImpact> {

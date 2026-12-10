@@ -3,8 +3,9 @@
 import { Suspense, useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Search, X } from 'lucide-react';
-import type { BillNotificationStatus, BillRecord, BillTransactionType } from '@lotmorewins/types';
+import type { AdminMerchantBill, BillNotificationStatus, BillRecord, BillTransactionType } from '@lotmorewins/types';
 import { BillDrawer, BillsTable } from '@/components/admin/bills';
+import { MerchantBillDrawer } from '@/components/admin/merchant-bill-drawer';
 import { DateRangeFilter, FilterBar, NO_DATES, dateQuery, lastDays, readDateRange, type DateRange } from '@/components/admin/filter-bar';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
@@ -18,10 +19,13 @@ import { Pagination } from '@/components/ui/table';
 import { adminApi, errorMessage, useAdminQuery, useDebounced } from '@/lib/admin-client';
 import { BILL_TYPE_LABEL, NOTIFICATION_STATUS } from '@/lib/admin-labels';
 import { formatINR, formatNumber } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 25;
 const TYPES = ['DIRECT_PARTNER', 'REFERRAL', 'WALLET_REDEEM'] as const;
 const NOTIFICATIONS = ['SENT', 'PENDING', 'FAILED', 'SKIPPED'] as const;
+const PROGRAMMES = ['lmw', 'merchant'] as const;
+type Programme = (typeof PROGRAMMES)[number];
 const UUID = /^[0-9a-f-]{36}$/i;
 
 function pick<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
@@ -46,8 +50,10 @@ function TransactionsView() {
   const [partnerId, setPartnerId] = useState(UUID.test(params.get('partnerId') ?? '') ? params.get('partnerId')! : '');
   const [type, setType] = useState<BillTransactionType | undefined>(pick(params.get('type'), TYPES));
   const [notification, setNotification] = useState<BillNotificationStatus | undefined>(pick(params.get('notification'), NOTIFICATIONS));
+  const [programme, setProgramme] = useState<Programme | undefined>(pick(params.get('programme'), PROGRAMMES));
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<BillRecord | null>(null);
+  const [selectedMerchant, setSelectedMerchant] = useState<AdminMerchantBill | null>(null);
   const [deleting, setDeleting] = useState<BillRecord | null>(null);
   const [finalCheck, setFinalCheck] = useState(false);
   const [typed, setTyped] = useState('');
@@ -70,9 +76,10 @@ function TransactionsView() {
     if (partnerId) next.set('partnerId', partnerId);
     if (type) next.set('type', type);
     if (notification) next.set('notification', notification);
+    if (programme) next.set('programme', programme);
     const qs = next.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [q, dates, outletId, partnerId, type, notification, pathname, router]);
+  }, [q, dates, outletId, partnerId, type, notification, programme, pathname, router]);
 
   const filters = {
     search: q || undefined,
@@ -81,18 +88,19 @@ function TransactionsView() {
     partnerId: partnerId || undefined,
     type,
     notification,
+    programme: programme ?? ('all' as const),
   };
   const outlets = useAdminQuery(() => adminApi.listAdminOutletOptions().then((r) => r.data), []);
   const { data, error, loading, reload } = useAdminQuery(
     () => adminApi.listAdminTransactions({ page, limit: PAGE_SIZE, ...filters }).then((r) => r.data),
-    [page, q, dates.from, dates.to, outletId, partnerId, type, notification]
+    [page, q, dates.from, dates.to, outletId, partnerId, type, notification, programme]
   );
 
   const reset = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
     setPage(1);
   };
-  const filtered = Boolean(q || dates.from || dates.to || outletId || partnerId || type || notification);
+  const filtered = Boolean(q || dates.from || dates.to || outletId || partnerId || type || notification || programme);
   const clearAll = () => {
     setSearch('');
     setDates(NO_DATES);
@@ -100,9 +108,22 @@ function TransactionsView() {
     setPartnerId('');
     setType(undefined);
     setNotification(undefined);
+    setProgramme(undefined);
     setPage(1);
   };
   const s = data?.summary;
+  const ms = data?.merchantSummary;
+  // The type, message and partner filters have no meaning on merchant bills.
+  const lmwOnlyFilter = Boolean(partnerId || type || notification);
+  const pickProgramme = (next: Programme | undefined) => {
+    setProgramme(next);
+    if (next === 'merchant') {
+      setPartnerId('');
+      setType(undefined);
+      setNotification(undefined);
+    }
+    setPage(1);
+  };
   const partnerName =
     partnerId &&
     data?.bills
@@ -113,7 +134,7 @@ function TransactionsView() {
     <>
       <PageHeader
         title="Transactions"
-        description="Every bill created by every outlet, with the discount applied, points credited and message delivery."
+        description="Every bill created by every outlet: Lot More Wins bills and merchant guests' bills together, with the discount, tax and rewards."
       />
 
       <FilterBar onClear={filtered && clearAll} exportCsv={{ path: '/admin/transactions', params: filters }}>
@@ -139,7 +160,18 @@ function TransactionsView() {
           ))}
         </Select>
         <Select
+          aria-label="Programme"
+          value={programme ?? ''}
+          onChange={(e) => pickProgramme((e.target.value || undefined) as Programme | undefined)}
+          className="w-44"
+        >
+          <option value="">LMW and Merchant</option>
+          <option value="lmw">Lot More Wins only</option>
+          <option value="merchant">Merchant only</option>
+        </Select>
+        <Select
           aria-label="Transaction type"
+          disabled={programme === 'merchant'}
           value={type ?? ''}
           onChange={(e) => reset(setType)((e.target.value || undefined) as BillTransactionType | undefined)}
           className="w-36"
@@ -153,6 +185,7 @@ function TransactionsView() {
         </Select>
         <Select
           aria-label="Message status"
+          disabled={programme === 'merchant'}
           value={notification ?? ''}
           onChange={(e) => reset(setNotification)((e.target.value || undefined) as BillNotificationStatus | undefined)}
           className="w-44"
@@ -175,12 +208,43 @@ function TransactionsView() {
         )}
       </FilterBar>
 
-      {/* Totals for the current filter */}
-      <Panel className="mb-6 grid grid-cols-2 gap-px overflow-hidden bg-stone-150 animate-rise-in md:grid-cols-7">
+      {programme === undefined && lmwOnlyFilter && (
+        <p className="mb-4 text-xs text-stone-500">
+          Merchant bills have no partner, type or message status, so this filter shows Lot More Wins bills only.
+        </p>
+      )}
+
+      {/* Merchant bills matching the filter, and both programmes together. Cancelled bills are left out. */}
+      {programme !== 'lmw' && !lmwOnlyFilter && (
+        <Panel className="mb-3 grid grid-cols-2 gap-px overflow-hidden bg-stone-150 animate-rise-in md:grid-cols-5">
+          {[
+            { label: 'Merchant bills', value: ms ? formatNumber(ms.billCount) : '—' },
+            { label: 'Merchant sales', value: ms ? formatINR(ms.billAmount) : '—' },
+            { label: 'Guest discounts', value: ms ? formatINR(ms.discountAmount) : '—' },
+            { label: 'Merchant commission', value: ms ? formatINR(ms.commissionAmount) : '—' },
+            programme === 'merchant'
+              ? { label: 'Collected from guests', value: ms ? formatINR(ms.finalAmount) : '—' }
+              : { label: 'LMW + Merchant sales', value: s && ms ? formatINR(s.billAmount + ms.billAmount) : '—' },
+          ].map((x) => (
+            <div key={x.label} className="bg-white px-5 py-4 last:col-span-2 md:last:col-span-1">
+              <p className="text-xs text-stone-500">{x.label}</p>
+              <p className="tabular mt-1 truncate text-lg font-semibold text-stone-900">{x.value}</p>
+            </div>
+          ))}
+        </Panel>
+      )}
+
+      {/* LMW totals for the current filter */}
+      <Panel
+        className={cn(
+          'mb-6 grid grid-cols-2 gap-px overflow-hidden bg-stone-150 animate-rise-in md:grid-cols-7',
+          programme === 'merchant' && 'hidden'
+        )}
+      >
         {[
-          { label: 'Bills', value: s ? formatNumber(s.billCount) : '—' },
+          { label: 'LMW bills', value: s ? formatNumber(s.billCount) : '—' },
           {
-            label: 'Gross sales',
+            label: 'LMW gross sales',
             value: s ? formatINR(s.billAmount) : '—',
             strong: true,
           },
@@ -210,7 +274,9 @@ function TransactionsView() {
         <div className={loading && data ? 'opacity-60 transition-opacity' : undefined}>
           <BillsTable
             bills={data?.bills ?? null}
+            rows={data?.rows ?? null}
             onSelect={setSelected}
+            onSelectMerchant={setSelectedMerchant}
             emptyTitle={filtered ? 'No transactions match' : 'No transactions yet'}
             emptyDescription={
               filtered ? 'Try a wider date range or clear the filters.' : 'Bills appear here as soon as an outlet completes a sale.'
@@ -230,6 +296,15 @@ function TransactionsView() {
       </Panel>
 
       <BillDrawer bill={selected} onClose={() => setSelected(null)} onDelete={canDelete('transactions') ? setDeleting : undefined} />
+
+      <MerchantBillDrawer
+        bill={selectedMerchant}
+        onClose={() => setSelectedMerchant(null)}
+        onCancelled={(bill) => {
+          setSelectedMerchant(bill);
+          reload();
+        }}
+      />
 
       {/* Step 1: what the delete reverses. */}
       <ConfirmDialog

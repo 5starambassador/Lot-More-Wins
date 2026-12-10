@@ -1,17 +1,22 @@
 import crypto from 'crypto';
 import { Prisma, type MerchantPartner, type Outlet } from '@prisma/client';
 import type {
+  MerchantBillCharges,
   MerchantBillCreated,
   MerchantBillPreview,
   MerchantOutletBill,
   MerchantOutletBillList,
   MerchantRateSource,
   MerchantScanResult,
+  OutletHistoryFilter,
+  OutletHistoryPage,
+  OutletHistoryRow,
 } from '@lotmorewins/types';
 import prisma from './prisma';
 import { HttpError } from './auth';
 import { SETTINGS_ID } from './settings';
-import { startOfTodayIst } from './billing';
+import { billInclude, isBelowMinimum, serializeBill, serviceChargeOn, startOfTodayIst } from './billing';
+import { checkOtherProgramme, lockPersonAtOutlet, mergedPage } from './cross-programme';
 
 /**
  * Merchant referral bills, recorded by the Outlet Admin app: the cashier scans the merchant
@@ -20,7 +25,12 @@ import { startOfTodayIst } from './billing';
  * from LMW bills: no LMW points, discounts or partner bills.
  *
  * Rates, checked separately for commission and discount: the partner's own rate → the outlet's →
- * the programme default. The rates used are stored on the bill. Commission is on the gross bill.
+ * the programme default. The rates used are stored on the bill. Commission is on the gross bill,
+ * never on the service charge or GST.
+ *
+ * The rest of the calculation is the LMW one (calculateBill in billing.ts): the discounted amount in
+ * whole rupees, the outlet's service charge, GST on both, and the payable rounded to whole rupees.
+ * Under the outlet's minimum bill the guest gets no discount; the commission is still earned.
  */
 
 const D = Prisma.Decimal;
@@ -101,12 +111,49 @@ async function ratesFor(
 const percentOf = (amount: Prisma.Decimal, pct: Prisma.Decimal) =>
   amount.mul(pct).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
-function calculate(billAmount: number, rates: Rates) {
+type OutletCharges = Pick<Outlet, 'minBillAmount' | 'gstPercentage' | 'serviceChargeType' | 'serviceChargeValue'>;
+
+function calculate(billAmount: number, rates: Rates, outlet: OutletCharges) {
   const amount = new D(billAmount).toDecimalPlaces(2);
-  const discountAmount = percentOf(amount, rates.discountPercentage);
-  const commissionAmount = percentOf(amount, rates.commissionPercentage);
-  return { amount, discountAmount, finalAmount: amount.sub(discountAmount), commissionAmount };
+  const belowMinimumBill = isBelowMinimum(amount, outlet.minBillAmount.toNumber());
+  const discountPercentage = belowMinimumBill ? new D(0) : rates.discountPercentage;
+  const taxableAmount = amount.minus(amount.mul(discountPercentage).div(100)).toDecimalPlaces(0, D.ROUND_HALF_UP);
+  const serviceChargeAmount = serviceChargeOn(taxableAmount, {
+    serviceChargeType: outlet.serviceChargeType,
+    serviceChargeValue: outlet.serviceChargeValue.toNumber(),
+  });
+  const gstAmount = percentOf(taxableAmount.plus(serviceChargeAmount), outlet.gstPercentage);
+  return {
+    amount,
+    belowMinimumBill,
+    discountPercentage,
+    discountAmount: amount.minus(taxableAmount),
+    taxableAmount,
+    serviceChargeAmount,
+    gstPercentage: outlet.gstPercentage,
+    gstAmount,
+    finalAmount: taxableAmount.plus(serviceChargeAmount).plus(gstAmount).toDecimalPlaces(0, D.ROUND_HALF_UP),
+    commissionAmount: percentOf(amount, rates.commissionPercentage),
+  };
 }
+
+type ChargeColumns = {
+  taxableAmount: Prisma.Decimal;
+  serviceChargeAmount: Prisma.Decimal;
+  gstPercentage: Prisma.Decimal;
+  gstAmount: Prisma.Decimal;
+  finalAmount: Prisma.Decimal;
+  belowMinimumBill: boolean;
+};
+
+const chargesOf = (b: ChargeColumns): MerchantBillCharges => ({
+  taxableAmount: Number(b.taxableAmount),
+  serviceChargeAmount: Number(b.serviceChargeAmount),
+  gstPercentage: Number(b.gstPercentage),
+  gstAmount: Number(b.gstAmount),
+  roundOffAmount: Number(b.finalAmount.minus(b.taxableAmount).minus(b.serviceChargeAmount).minus(b.gstAmount)),
+  belowMinimumBill: b.belowMinimumBill,
+});
 
 function scanResultOf(merchant: MerchantPartner, outlet: Pick<Outlet, 'id' | 'name'>, rates: Rates): MerchantScanResult {
   return {
@@ -132,14 +179,23 @@ export async function scanMerchant(outlet: Outlet, raw: string): Promise<Merchan
   return scanResultOf(merchant, current, await ratesFor(prisma, merchant, current));
 }
 
-export async function previewMerchantBill(outlet: Outlet, raw: string, billAmount: number): Promise<MerchantBillPreview> {
+/** With the guest's mobile it also checks today's LMW bills: the same amount is refused, another one is returned as a warning. */
+export async function previewMerchantBill(
+  outlet: Outlet,
+  raw: string,
+  billAmount: number,
+  guestMobile?: string
+): Promise<MerchantBillPreview> {
   const current = await prisma.outlet.findUniqueOrThrow({ where: { id: outlet.id } });
   assertOutletTakesMerchants(current);
   const merchant = await findMerchantByCode(prisma, raw);
   const rates = await ratesFor(prisma, merchant, current);
-  const c = calculate(billAmount, rates);
+  const c = calculate(billAmount, rates, current);
   return {
     ...scanResultOf(merchant, current, rates),
+    ...chargesOf(c),
+    minBillAmount: Number(current.minBillAmount),
+    otherProgrammeBill: guestMobile ? await checkOtherProgramme(prisma, 'MERCHANT', outlet.id, guestMobile, billAmount) : null,
     billAmount: Number(c.amount),
     discountAmount: Number(c.discountAmount),
     finalAmount: Number(c.finalAmount),
@@ -166,9 +222,12 @@ function toOutletBill(b: OutletBillRow): MerchantOutletBill {
     billAmount: Number(b.billAmount),
     discountPercentage: Number(b.discountPercentage),
     discountAmount: Number(b.discountAmount),
+    ...chargesOf(b),
     finalAmount: Number(b.finalAmount),
     commissionPercentage: Number(b.commissionPercentage),
     commissionAmount: Number(b.commissionAmount),
+    cancelledAt: b.cancelledAt?.toISOString() ?? null,
+    cancelReason: b.cancelReason,
     createdAt: b.createdAt.toISOString(),
   };
 }
@@ -231,6 +290,7 @@ export async function createMerchantBill(
             merchantPartnerId: merchant.id,
             billAmount: amount,
             guest: { mobile: input.guest.mobile },
+            cancelledAt: null,
             createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
           },
           select: { billNumber: true },
@@ -238,6 +298,8 @@ export async function createMerchantBill(
         if (duplicate) {
           throw new HttpError(409, `An identical bill (${duplicate.billNumber}) was completed moments ago`, 'DUPLICATE_BILL');
         }
+        await lockPersonAtOutlet(tx, outlet.id, input.guest.mobile);
+        await checkOtherProgramme(tx, 'MERCHANT', outlet.id, input.guest.mobile, input.billAmount);
 
         const guest =
           (await tx.merchantGuest.findUnique({ where: { mobile: input.guest.mobile } })) ??
@@ -246,7 +308,7 @@ export async function createMerchantBill(
           }));
 
         const rates = await ratesFor(tx, merchant, current);
-        const c = calculate(input.billAmount, rates);
+        const c = calculate(input.billAmount, rates, current);
         const bill = await tx.merchantBill.create({
           data: {
             billNumber: newBillNumber(),
@@ -254,8 +316,13 @@ export async function createMerchantBill(
             merchantPartnerId: merchant.id,
             guestId: guest.id,
             billAmount: c.amount,
-            discountPercentage: rates.discountPercentage,
+            discountPercentage: c.discountPercentage,
             discountAmount: c.discountAmount,
+            taxableAmount: c.taxableAmount,
+            serviceChargeAmount: c.serviceChargeAmount,
+            gstPercentage: c.gstPercentage,
+            gstAmount: c.gstAmount,
+            belowMinimumBill: c.belowMinimumBill,
             finalAmount: c.finalAmount,
             commissionPercentage: rates.commissionPercentage,
             commissionAmount: c.commissionAmount,
@@ -290,7 +357,60 @@ export async function createMerchantBill(
   }
 }
 
-/** This outlet's merchant referral bills, newest first. */
+export async function getOutletMerchantBill(outletId: string, id: string): Promise<MerchantOutletBill> {
+  const bill = await prisma.merchantBill.findFirst({ where: { id, outletId }, include: outletBillInclude });
+  if (!bill) throw new HttpError(404, 'Bill not found', 'BILL_NOT_FOUND');
+  return toOutletBill(bill);
+}
+
+/** The outlet's LMW and merchant bills as one list, newest first, with the totals of the whole filter. */
+export async function listOutletHistory(
+  outletId: string,
+  q: { page: number; limit: number; range: 'today' | 'all'; programme: OutletHistoryFilter }
+): Promise<OutletHistoryPage> {
+  const where = { outletId, ...(q.range === 'today' ? { createdAt: { gte: startOfTodayIst() } } : {}) };
+  const ref = { where, select: { id: true, createdAt: true }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
+  const sum = { billAmount: true, discountAmount: true, gstAmount: true, finalAmount: true } as const;
+  const withLmw = q.programme !== 'merchant';
+  const withMerchant = q.programme !== 'lmw';
+
+  const [refs, lmw, merchantRows, merchant] = await Promise.all([
+    mergedPage(
+      q,
+      withLmw ? (take) => prisma.bill.findMany({ ...ref, take }) : null,
+      withMerchant ? (take) => prisma.merchantBill.findMany({ ...ref, take }) : null
+    ),
+    withLmw ? prisma.bill.aggregate({ where, _count: { _all: true }, _sum: sum }) : null,
+    withMerchant ? prisma.merchantBill.count({ where }) : 0,
+    withMerchant ? prisma.merchantBill.aggregate({ where: { ...where, cancelledAt: null }, _count: { _all: true }, _sum: sum }) : null,
+  ]);
+  const ids = (programme: 'LMW' | 'MERCHANT') => refs.filter((r) => r.programme === programme).map((r) => r.id);
+  const [bills, merchantBills] = await Promise.all([
+    prisma.bill.findMany({ where: { id: { in: ids('LMW') } }, include: billInclude }),
+    prisma.merchantBill.findMany({ where: { id: { in: ids('MERCHANT') } }, include: outletBillInclude }),
+  ]);
+  const rowOf = new Map<string, OutletHistoryRow>([
+    ...bills.map((b) => [b.id, { kind: 'LMW', bill: serializeBill(b) }] as [string, OutletHistoryRow]),
+    ...merchantBills.map((b) => [b.id, { kind: 'MERCHANT', bill: toOutletBill(b) }] as [string, OutletHistoryRow]),
+  ]);
+
+  const add = (key: keyof typeof sum) => Number(new D(lmw?._sum[key] ?? 0).plus(merchant?._sum[key] ?? 0));
+  const total = (lmw?._count._all ?? 0) + merchantRows;
+  const totalPages = Math.max(1, Math.ceil(total / q.limit));
+  return {
+    rows: refs.flatMap((r) => rowOf.get(r.id) ?? []),
+    summary: {
+      billCount: (lmw?._count._all ?? 0) + (merchant?._count._all ?? 0),
+      billAmount: add('billAmount'),
+      discountAmount: add('discountAmount'),
+      gstAmount: add('gstAmount'),
+      finalAmount: add('finalAmount'),
+    },
+    meta: { page: q.page, limit: q.limit, total, totalPages, hasNextPage: q.page < totalPages, hasPrevPage: q.page > 1 },
+  };
+}
+
+/** This outlet's merchant referral bills, newest first. Cancelled bills are listed but not counted in the totals. */
 export async function listOutletMerchantBills(
   outletId: string,
   page: number,
@@ -301,8 +421,10 @@ export async function listOutletMerchantBills(
     outletId,
     ...(range === 'today' ? { createdAt: { gte: startOfTodayIst() } } : {}),
   };
-  const [total, bills, sums] = await prisma.$transaction([
+  const counted = { ...where, cancelledAt: null };
+  const [total, countedTotal, bills, sums] = await prisma.$transaction([
     prisma.merchantBill.count({ where }),
+    prisma.merchantBill.count({ where: counted }),
     prisma.merchantBill.findMany({
       where,
       include: outletBillInclude,
@@ -310,12 +432,12 @@ export async function listOutletMerchantBills(
       skip: (page - 1) * limit,
       take: limit,
     }),
-    prisma.merchantBill.aggregate({ where, _sum: { billAmount: true, discountAmount: true, finalAmount: true } }),
+    prisma.merchantBill.aggregate({ where: counted, _sum: { billAmount: true, discountAmount: true, finalAmount: true } }),
   ]);
   return {
     bills: bills.map(toOutletBill),
     totals: {
-      bills: total,
+      bills: countedTotal,
       billAmount: Number(sums._sum.billAmount ?? 0),
       discountAmount: Number(sums._sum.discountAmount ?? 0),
       finalAmount: Number(sums._sum.finalAmount ?? 0),

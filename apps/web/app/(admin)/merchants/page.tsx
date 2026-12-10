@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Handshake, Plus, Search } from 'lucide-react';
 import type { MerchantStatus } from '@lotmorewins/types';
 import { FilterBar } from '@/components/admin/filter-bar';
-import { MERCHANT_STATUS, MERCHANT_STATUSES, MerchantFormDrawer, MerchantTabs } from '@/components/admin/merchants';
+import { MERCHANT_STATUS, MERCHANT_STATUSES, merchantBadge, MerchantFormDrawer, MerchantTabs } from '@/components/admin/merchants';
 import { Badge, Tag } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Alert, EmptyState } from '@/components/ui/feedback';
@@ -187,12 +187,12 @@ function MerchantsView() {
                       <TD align="right">{formatNumber(m.guests)}</TD>
                       <TD align="right">{formatNumber(m.bills)}</TD>
                       <TD align="right">{formatINR(m.commission)}</TD>
-                      <TD align="right" className="font-medium text-stone-900">
+                      <TD align="right" className={cn('font-medium', m.balance < 0 ? 'text-red-700' : 'text-stone-900')}>
                         {formatINR(m.balance)}
                       </TD>
                       <TD className="font-mono text-[12px] text-stone-600">{m.upiId ?? <Tag>No UPI ID</Tag>}</TD>
                       <TD>
-                        <Badge tone={MERCHANT_STATUS[m.status].tone}>{MERCHANT_STATUS[m.status].label}</Badge>
+                        <Badge tone={merchantBadge(m).tone}>{merchantBadge(m).label}</Badge>
                       </TD>
                       <TD className="whitespace-nowrap text-stone-500">{formatDate(m.createdAt)}</TD>
                     </TR>

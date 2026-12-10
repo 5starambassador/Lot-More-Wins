@@ -6,13 +6,13 @@ import { handleRouteError, ok, readJson, validationError } from '@/lib/api-respo
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
-/** POST /api/merchant/auth/otp — send a code to register a merchant account or reset its password. */
+/** POST /api/merchant/auth/otp — email a code to register a merchant account or reset its password. */
 export async function POST(req: NextRequest) {
   try {
     const parsed = merchantOtpRequestSchema.safeParse(await readJson(req));
     if (!parsed.success) return validationError(parsed.error);
-    const { purpose, mobile, email, name } = parsed.data;
-    return ok(await sendMerchantOtp(purpose, mobile, { email, name }), 200, 'Code sent');
+    const { purpose, email, mobile, name } = parsed.data;
+    return ok(await sendMerchantOtp(purpose, email, { mobile, name }), 200, 'Code sent');
   } catch (error) {
     return handleRouteError(error, 'POST /api/merchant/auth/otp');
   }

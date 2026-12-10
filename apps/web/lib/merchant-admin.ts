@@ -21,12 +21,14 @@ import prisma from './prisma';
 import { HttpError } from './auth';
 import { SETTINGS_ID } from './settings';
 import { CSV_MAX_ROWS, csvDateTime, toCsv, type CsvColumn } from './admin-csv';
-import { merchantQr, merchantSettings, newMerchantCode, outletRates } from './merchants';
+import { merchantQr, merchantSettings, newMerchantCode, outletRates, paidOutTotal, payoutHoldUntil } from './merchants';
+import { emailMerchantAdded, emailMerchantApproved, emailMerchantRejected, emailUpiChanged } from './merchant-emails';
 
 /**
  * Super Admin side of the Merchant Partner programme: partners (list, detail, onboard, edit,
  * approve / suspend, rates, wallet corrections), all merchant bills, programme settings, outlet
  * switches and rates, and a summary report. Every route checks requireAdmin(req, 'merchants').
+ * Cancelled bills stay in the bill lists, marked as cancelled, and count in no total.
  */
 
 const D = Prisma.Decimal;
@@ -73,7 +75,7 @@ async function statsFor(ids: string[]) {
     prisma.merchantWalletEntry.groupBy({ by: ['merchantPartnerId'], where: { merchantPartnerId: { in: ids } }, _sum: { amount: true } }),
     prisma.merchantBill.groupBy({
       by: ['merchantPartnerId'],
-      where: { merchantPartnerId: { in: ids } },
+      where: { merchantPartnerId: { in: ids }, cancelledAt: null },
       _count: { _all: true },
       _sum: { billAmount: true, commissionAmount: true },
     }),
@@ -107,6 +109,7 @@ function toListItem(m: MerchantPartner, stats: ReturnType<Awaited<ReturnType<typ
     discountOverride: numOrNull(m.discountOverride),
     ...stats,
     imported: m.hopePartnerId != null,
+    deletedAt: m.deletedAt?.toISOString() ?? null,
     hasPassword: m.passwordHash != null || m.legacyPasswordHash != null,
     createdAt: m.createdAt.toISOString(),
   };
@@ -140,7 +143,7 @@ export async function merchantsCsv(q: ListQuery): Promise<string> {
     { header: 'City', value: (r) => r.city },
     { header: 'Business type', value: (r) => r.businessType },
     { header: 'UPI ID', value: (r) => r.upiId },
-    { header: 'Status', value: (r) => r.status },
+    { header: 'Status', value: (r) => (r.deletedAt ? 'DELETED' : r.status) },
     { header: 'Commission % (own)', value: (r) => r.commissionOverride },
     { header: 'Discount % (own)', value: (r) => r.discountOverride },
     { header: 'Guests', value: (r) => r.guests },
@@ -154,7 +157,7 @@ export async function merchantsCsv(q: ListQuery): Promise<string> {
   return toCsv(columns, items);
 }
 
-const adminBillInclude = {
+export const adminBillInclude = {
   merchantPartner: { select: { merchantCode: true, name: true } },
   guest: { select: { name: true, mobile: true } },
   outlet: { select: { name: true } },
@@ -162,7 +165,7 @@ const adminBillInclude = {
 
 type AdminBillRow = Prisma.MerchantBillGetPayload<{ include: typeof adminBillInclude }>;
 
-function toAdminBill(b: AdminBillRow): AdminMerchantBill {
+export function toAdminBill(b: AdminBillRow): AdminMerchantBill {
   return {
     id: b.id,
     billNumber: b.billNumber,
@@ -176,6 +179,14 @@ function toAdminBill(b: AdminBillRow): AdminMerchantBill {
     billAmount: num(b.billAmount),
     discountPercentage: num(b.discountPercentage),
     discountAmount: num(b.discountAmount),
+    taxableAmount: num(b.taxableAmount),
+    serviceChargeAmount: num(b.serviceChargeAmount),
+    gstPercentage: num(b.gstPercentage),
+    gstAmount: num(b.gstAmount),
+    roundOffAmount: num(b.finalAmount.minus(b.taxableAmount).minus(b.serviceChargeAmount).minus(b.gstAmount)),
+    belowMinimumBill: b.belowMinimumBill,
+    cancelledAt: b.cancelledAt?.toISOString() ?? null,
+    cancelReason: b.cancelReason,
     finalAmount: num(b.finalAmount),
     commissionPercentage: num(b.commissionPercentage),
     commissionAmount: num(b.commissionAmount),
@@ -191,7 +202,7 @@ export async function getMerchantDetail(id: string): Promise<AdminMerchantDetail
   const settings = await merchantSettings();
   const [stats, paid, pending, bills, entries, payouts, guests, outlets] = await Promise.all([
     statsFor([id]),
-    prisma.merchantPayout.aggregate({ where: { merchantPartnerId: id, status: 'PAID' }, _sum: { amount: true } }),
+    paidOutTotal({ merchantPartnerId: id }),
     prisma.merchantPayout.aggregate({ where: { merchantPartnerId: id, status: 'PENDING' }, _sum: { amount: true } }),
     prisma.merchantBill.findMany({ where: { merchantPartnerId: id }, include: adminBillInclude, orderBy: { createdAt: 'desc' }, take: 50 }),
     prisma.merchantWalletEntry.findMany({
@@ -203,7 +214,10 @@ export async function getMerchantDetail(id: string): Promise<AdminMerchantDetail
     prisma.merchantPayout.findMany({ where: { merchantPartnerId: id }, orderBy: { requestedAt: 'desc' }, take: 100 }),
     prisma.merchantGuest.findMany({
       where: { merchantPartnerId: id },
-      include: { bills: { select: { billAmount: true, commissionAmount: true, createdAt: true } } },
+      // Only bills made with this partner's own QR: the guest may also use another partner's.
+      include: {
+        bills: { where: { merchantPartnerId: id, cancelledAt: null }, select: { billAmount: true, commissionAmount: true, createdAt: true } },
+      },
       orderBy: { createdAt: 'desc' },
       take: 200,
     }),
@@ -215,8 +229,9 @@ export async function getMerchantDetail(id: string): Promise<AdminMerchantDetail
     address: m.address,
     pincode: m.pincode,
     referredByText: m.referredByText,
-    paidOut: num(paid._sum.amount),
+    paidOut: paid,
     pendingPayout: num(pending._sum.amount),
+    payoutHoldUntil: payoutHoldUntil(m)?.toISOString() ?? null,
     qr: merchantQr(m),
     outlets,
     recentBills: bills.map(toAdminBill),
@@ -236,6 +251,7 @@ export async function getMerchantDetail(id: string): Promise<AdminMerchantDetail
       id: p.id,
       payoutNumber: p.payoutNumber,
       amount: num(p.amount),
+      paidAmount: p.paidAmount == null ? null : num(p.paidAmount),
       status: p.status,
       upiId: p.upiId,
       requestedAt: p.requestedAt.toISOString(),
@@ -273,6 +289,7 @@ export async function createMerchant(input: z.output<typeof adminMerchantCreateS
     const created = await prisma.merchantPartner.create({
       data: { ...input, merchantCode: await newMerchantCode(input.name) },
     });
+    emailMerchantAdded(created);
     return getMerchantDetail(created.id);
   } catch (error) {
     uniqueClash(error);
@@ -280,10 +297,20 @@ export async function createMerchant(input: z.output<typeof adminMerchantCreateS
 }
 
 export async function updateMerchant(id: string, input: z.output<typeof adminMerchantUpdateSchema>): Promise<AdminMerchantDetail> {
-  const existing = await prisma.merchantPartner.findUnique({ where: { id }, select: { id: true } });
+  const existing = await prisma.merchantPartner.findUnique({ where: { id } });
   if (!existing) throw new HttpError(404, 'Merchant partner not found', 'NOT_FOUND');
+  if (existing.deletedAt) {
+    throw new HttpError(409, 'This partner deleted the account, so it cannot be changed. They can register again as a new partner.', 'MERCHANT_DELETED');
+  }
+  const upiChanged = input.upiId !== undefined && (input.upiId ?? null) !== existing.upiId;
   try {
-    await prisma.merchantPartner.update({ where: { id }, data: input });
+    // A UPI ID set by the Super Admin is trusted: any payout hold ends.
+    const updated = await prisma.merchantPartner.update({ where: { id }, data: { ...input, ...(upiChanged ? { upiChangedAt: null } : {}) } });
+    if (updated.status !== existing.status) {
+      if (updated.status === 'ACTIVE' && existing.status !== 'SUSPENDED') emailMerchantApproved(updated);
+      if (updated.status === 'REJECTED') emailMerchantRejected(updated);
+    }
+    if (upiChanged && updated.upiId) emailUpiChanged(updated, updated.upiId, true);
   } catch (error) {
     uniqueClash(error);
   }
@@ -320,7 +347,8 @@ export async function adjustMerchantWallet(
 
     const sum = await tx.merchantWalletEntry.aggregate({ where: { merchantPartnerId: id }, _sum: { amount: true } });
     const balance = (sum._sum.amount ?? new D(0)).add(amount);
-    if (balance.lt(0)) {
+    // A cancelled bill can leave the wallet below zero; a credit is always welcome then.
+    if (amount.lt(0) && balance.lt(0)) {
       throw new HttpError(422, `This would take the wallet below zero (balance ₹${num(sum._sum.amount)})`, 'BALANCE_TOO_LOW');
     }
     const entry = await tx.merchantWalletEntry.create({
@@ -358,21 +386,57 @@ function billWhere(q: BillQuery): Prisma.MerchantBillWhereInput {
 
 export async function listMerchantBills(q: BillQuery) {
   const where = billWhere(q);
-  const [total, rows, sums] = await Promise.all([
+  const counted: Prisma.MerchantBillWhereInput = { AND: [where, { cancelledAt: null }] };
+  const [total, countedTotal, rows, sums] = await Promise.all([
     prisma.merchantBill.count({ where }),
+    prisma.merchantBill.count({ where: counted }),
     prisma.merchantBill.findMany({ where, include: adminBillInclude, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.limit, take: q.limit }),
-    prisma.merchantBill.aggregate({ where, _sum: { billAmount: true, discountAmount: true, commissionAmount: true } }),
+    prisma.merchantBill.aggregate({ where: counted, _sum: { billAmount: true, discountAmount: true, commissionAmount: true } }),
   ]);
   return {
     total,
     bills: rows.map(toAdminBill),
     totals: {
-      bills: total,
+      bills: countedTotal,
       sales: num(sums._sum.billAmount),
       discount: num(sums._sum.discountAmount),
       commission: num(sums._sum.commissionAmount),
     },
   };
+}
+
+/**
+ * Cancels a merchant bill (wrong amount, wrong person, a test). The bill stays on record as
+ * Cancelled and leaves every total; its commission is taken back from the partner's wallet. If it
+ * was already paid out the wallet goes below zero and the next commissions make it up.
+ */
+export async function cancelMerchantBill(id: string, reason: string, adminId: string): Promise<AdminMerchantBill> {
+  const found = await prisma.merchantBill.findUnique({ where: { id }, select: { merchantPartnerId: true, billNumber: true } });
+  if (!found) throw new HttpError(404, 'Bill not found', 'NOT_FOUND');
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`merchant:wallet:${found.merchantPartnerId}`}))`;
+    const updated = await tx.merchantBill.updateMany({
+      where: { id, cancelledAt: null },
+      data: { cancelledAt: new Date(), cancelReason: reason, cancelledById: adminId },
+    });
+    if (updated.count !== 1) throw new HttpError(409, 'This bill is already cancelled', 'BILL_ALREADY_CANCELLED');
+    // Take back exactly what this bill put in the wallet.
+    const credited = await tx.merchantWalletEntry.aggregate({ where: { billId: id }, _sum: { amount: true } });
+    const amount = credited._sum.amount ?? new D(0);
+    if (amount.gt(0)) {
+      await tx.merchantWalletEntry.create({
+        data: {
+          merchantPartnerId: found.merchantPartnerId,
+          type: 'COMMISSION_REVERSAL',
+          amount: amount.neg(),
+          billId: id,
+          note: `Bill ${found.billNumber} cancelled: ${reason}`,
+          createdById: adminId,
+        },
+      });
+    }
+  });
+  return toAdminBill(await prisma.merchantBill.findUniqueOrThrow({ where: { id }, include: adminBillInclude }));
 }
 
 export async function merchantBillsCsv(q: BillQuery): Promise<string> {
@@ -388,10 +452,16 @@ export async function merchantBillsCsv(q: BillQuery): Promise<string> {
     { header: 'Bill (₹)', value: (r) => r.billAmount },
     { header: 'Discount %', value: (r) => r.discountPercentage },
     { header: 'Discount (₹)', value: (r) => r.discountAmount },
+    { header: 'After discount (₹)', value: (r) => r.taxableAmount },
+    { header: 'Service charge (₹)', value: (r) => r.serviceChargeAmount },
+    { header: 'GST %', value: (r) => r.gstPercentage },
+    { header: 'GST (₹)', value: (r) => r.gstAmount },
     { header: 'Paid by guest (₹)', value: (r) => r.finalAmount },
     { header: 'Commission %', value: (r) => r.commissionPercentage },
     { header: 'Commission (₹)', value: (r) => r.commissionAmount },
     { header: 'Rate from', value: (r) => r.rateSource },
+    { header: 'Status', value: (r) => (r.cancelledAt ? 'Cancelled' : 'Completed') },
+    { header: 'Cancel reason', value: (r) => r.cancelReason },
   ];
   return toCsv(columns, rows.map(toAdminBill));
 }
@@ -446,7 +516,7 @@ export async function listMerchantOutlets(): Promise<AdminMerchantOutlet[]> {
       select: { id: true, name: true, status: true, merchantProgramEnabled: true, merchantCommissionPercentage: true, merchantDiscountPercentage: true },
       orderBy: { name: 'asc' },
     }),
-    prisma.merchantBill.groupBy({ by: ['outletId'], _count: { _all: true }, _sum: { billAmount: true, commissionAmount: true } }),
+    prisma.merchantBill.groupBy({ by: ['outletId'], where: { cancelledAt: null }, _count: { _all: true }, _sum: { billAmount: true, commissionAmount: true } }),
   ]);
   const byOutlet = new Map(stats.map((s) => [s.outletId, s]));
   return outlets.map((o) => ({
@@ -479,15 +549,26 @@ export async function updateMerchantOutlet(id: string, input: z.output<typeof ad
 
 export async function merchantReport(from?: string, to?: string): Promise<AdminMerchantReport> {
   const range = createdAtRange(from, to);
-  const billFilter: Prisma.MerchantBillWhereInput = range ? { createdAt: range } : {};
-  const [statuses, bills, guests, balance, pending, paid, byOutlet, top] = await Promise.all([
+  const billFilter: Prisma.MerchantBillWhereInput = { cancelledAt: null, ...(range ? { createdAt: range } : {}) };
+  const [statuses, bills, guests, balance, pending, paid, byOutlet, importedNoOutlet, top] = await Promise.all([
     prisma.merchantPartner.groupBy({ by: ['status'], _count: { _all: true } }),
     prisma.merchantBill.aggregate({ where: billFilter, _count: { _all: true }, _sum: { billAmount: true, discountAmount: true, commissionAmount: true } }),
     prisma.merchantBill.findMany({ where: billFilter, distinct: ['guestId'], select: { guestId: true } }),
     prisma.merchantWalletEntry.aggregate({ _sum: { amount: true } }),
     prisma.merchantPayout.aggregate({ where: { status: 'PENDING' }, _sum: { amount: true } }),
-    prisma.merchantPayout.aggregate({ where: { status: 'PAID' }, _sum: { amount: true } }),
-    prisma.merchantBill.groupBy({ by: ['outletId'], where: billFilter, _count: { _all: true }, _sum: { billAmount: true, commissionAmount: true } }),
+    paidOutTotal(),
+    prisma.merchantBill.groupBy({
+      by: ['outletId'],
+      where: billFilter,
+      _count: { _all: true },
+      _sum: { billAmount: true, discountAmount: true, finalAmount: true, commissionAmount: true },
+    }),
+    // Bills without an outlet: HOPE imports never had one; on any other bill the outlet was deleted.
+    prisma.merchantBill.aggregate({
+      where: { ...billFilter, outletId: null, hopeScanLogId: { not: null } },
+      _count: { _all: true },
+      _sum: { billAmount: true, discountAmount: true, finalAmount: true, commissionAmount: true },
+    }),
     prisma.merchantBill.groupBy({
       by: ['merchantPartnerId'],
       where: billFilter,
@@ -523,15 +604,36 @@ export async function merchantReport(from?: string, to?: string): Promise<AdminM
       guests: guests.length,
     },
     liability: { walletBalance: num(balance._sum.amount), pendingPayouts: num(pending._sum.amount) },
-    paidOut: num(paid._sum.amount),
+    paidOut: paid,
     byOutlet: byOutlet
-      .map((o) => ({
-        outletId: o.outletId,
-        outletName: o.outletId ? outletName.get(o.outletId) ?? 'Unknown outlet' : 'No outlet (imported from HOPE)',
-        bills: o._count._all,
-        sales: num(o._sum.billAmount),
-        commission: num(o._sum.commissionAmount),
-      }))
+      .flatMap((o) => {
+        const row = (name: string, bills: number, sum: typeof o._sum) => ({
+          outletId: o.outletId,
+          outletName: name,
+          bills,
+          sales: num(sum.billAmount),
+          discount: num(sum.discountAmount),
+          paidByGuests: num(sum.finalAmount),
+          commission: num(sum.commissionAmount),
+        });
+        if (o.outletId) return [row(outletName.get(o.outletId) ?? 'Unknown outlet', o._count._all, o._sum)];
+        const hope = importedNoOutlet;
+        const less = (k: keyof typeof o._sum) => new D(o._sum[k] ?? 0).minus(hope._sum[k] ?? 0);
+        const deleted = o._count._all - hope._count._all;
+        return [
+          ...(hope._count._all ? [row('No outlet (imported from HOPE)', hope._count._all, hope._sum)] : []),
+          ...(deleted
+            ? [
+                row('Deleted outlet', deleted, {
+                  billAmount: less('billAmount'),
+                  discountAmount: less('discountAmount'),
+                  finalAmount: less('finalAmount'),
+                  commissionAmount: less('commissionAmount'),
+                }),
+              ]
+            : []),
+        ];
+      })
       .sort((a, b) => b.sales - a.sales),
     topMerchants: top.map((t) => ({
       id: t.merchantPartnerId,
@@ -542,4 +644,22 @@ export async function merchantReport(from?: string, to?: string): Promise<AdminM
       commission: num(t._sum.commissionAmount),
     })),
   };
+}
+
+/** The outlet statement: what each outlet sold to merchant guests and the commission it cost, for the dates. */
+export async function merchantReportCsv(from?: string, to?: string): Promise<string> {
+  const { byOutlet } = await merchantReport(from, to);
+  const period = `${from ?? 'start'} to ${to ?? 'today'}`;
+  return toCsv<AdminMerchantReport['byOutlet'][number]>(
+    [
+      { header: 'Period', value: () => period },
+      { header: 'Outlet', value: (r) => r.outletName },
+      { header: 'Bills', value: (r) => r.bills },
+      { header: 'Sales (₹)', value: (r) => r.sales },
+      { header: 'Guest discount (₹)', value: (r) => r.discount },
+      { header: 'Paid by guests (₹)', value: (r) => r.paidByGuests },
+      { header: 'Merchant commission (₹)', value: (r) => r.commission },
+    ],
+    byOutlet
+  );
 }

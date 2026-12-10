@@ -8,10 +8,18 @@ import { Txt } from './Txt';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
+export type BadgeTone = 'gold' | 'muted' | 'success' | 'danger';
+
+const BADGE: Record<BadgeTone, { color: string; border: string }> = {
+  gold: { color: colors.gold, border: colors.goldLine },
+  muted: { color: colors.textSecondary, border: colors.line },
+  success: { color: colors.success, border: 'rgba(159,224,184,0.35)' },
+  danger: { color: colors.danger, border: 'rgba(240,154,142,0.4)' },
+};
+
 /** Small gold-outlined label for status and tiers. */
-export function Badge({ label, tone = 'gold' }: { label: string; tone?: 'gold' | 'muted' | 'success' }) {
-  const color = tone === 'gold' ? colors.gold : tone === 'success' ? colors.success : colors.textSecondary;
-  const border = tone === 'gold' ? colors.goldLine : tone === 'success' ? 'rgba(156,196,154,0.35)' : colors.line;
+export function Badge({ label, tone = 'gold' }: { label: string; tone?: BadgeTone }) {
+  const { color, border } = BADGE[tone];
   return (
     <View style={[styles.badge, { borderColor: border }]}>
       <Txt variant="caption" style={{ color, fontFamily: 'Poppins_500Medium' }}>

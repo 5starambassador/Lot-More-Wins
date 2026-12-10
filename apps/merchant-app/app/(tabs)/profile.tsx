@@ -1,16 +1,17 @@
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Badge, Divider, Glass, ListRow, Screen, SectionLabel, Txt } from '../../components/ui';
+import { confirmAction } from '../../lib/confirm';
+import { Badge, Group, Initials, ListRow, Screen, SectionLabel, Txt, type BadgeTone } from '../../components/ui';
 import { useAuthStore } from '../../store/auth-store';
 import { useSignOut } from '../../lib/use-sign-out';
 import { shortDate } from '../../lib/format';
 import { space } from '../../theme/tokens';
 
-const STATUS: Record<string, { label: string; tone: 'gold' | 'muted' | 'success' }> = {
+const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   ACTIVE: { label: 'Active', tone: 'success' },
   PENDING: { label: 'Awaiting approval', tone: 'gold' },
-  SUSPENDED: { label: 'Suspended', tone: 'muted' },
-  REJECTED: { label: 'Not approved', tone: 'muted' },
+  SUSPENDED: { label: 'Suspended', tone: 'danger' },
+  REJECTED: { label: 'Not approved', tone: 'danger' },
 };
 
 export default function ProfileScreen() {
@@ -21,59 +22,60 @@ export default function ProfileScreen() {
   const status = STATUS[merchant.status] ?? STATUS.PENDING;
 
   const confirmSignOut = () =>
-    Alert.alert('Sign out?', 'You can sign in again with your mobile number and password.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
-    ]);
+    confirmAction('Sign out?', 'You can sign in again with your email and password.', 'Sign out', () => void signOut());
 
   return (
-    <Screen>
+    <Screen edges={['top']}>
       <View style={styles.head}>
-        <Txt variant="title">Profile</Txt>
-      </View>
-      <Glass style={styles.card}>
-        <Txt variant="heading">{merchant.name}</Txt>
-        <Txt variant="small" tone="secondary">
-          {merchant.contactName ?? ''}
-          {merchant.businessType ? ` · ${merchant.businessType}` : ''}
-        </Txt>
-        <View style={styles.badges}>
-          <Badge label={status.label} tone={status.tone} />
-          <Badge label={merchant.merchantCode} tone="muted" />
+        <Initials name={merchant.name} size={64} />
+        <View style={styles.flex}>
+          <Txt variant="title" numberOfLines={2}>
+            {merchant.name}
+          </Txt>
+          <Txt variant="small" tone="secondary" numberOfLines={1}>
+            {[merchant.contactName, merchant.businessType].filter(Boolean).join(' · ') || `Since ${shortDate(merchant.createdAt)}`}
+          </Txt>
+          <View style={styles.badges}>
+            <Badge label={status.label} tone={status.tone} />
+            <Badge label={merchant.merchantCode} tone="muted" />
+          </View>
         </View>
-        <Txt variant="caption" tone="muted">
-          Member since {shortDate(merchant.createdAt)}
-        </Txt>
-      </Glass>
+      </View>
 
-      <SectionLabel label="Details" />
-      <ListRow icon="call-outline" label="Mobile" value={`+91 ${merchant.mobile}`} />
-      <Divider inset={44} />
-      <ListRow icon="mail-outline" label="Email" value={merchant.email ?? 'Not added'} />
-      <Divider inset={44} />
-      <ListRow icon="location-outline" label="Address" value={[merchant.address, merchant.city, merchant.pincode].filter(Boolean).join(', ') || 'Not added'} />
-      <Divider inset={44} />
-      <ListRow icon="card-outline" label="UPI ID for payouts" value={merchant.upiId ?? 'Not added'} />
+      <SectionLabel label="Payouts" />
+      <Group inset={52}>
+        <ListRow icon="card-outline" label="UPI ID" value={merchant.upiId ?? 'Add it to get paid'} onPress={() => router.push('/edit-profile')} />
+        <ListRow icon="cash-outline" label="Payout history" onPress={() => router.push('/payouts')} />
+      </Group>
+
+      <View style={styles.section}>
+        <SectionLabel label="Details" action="Edit" onAction={() => router.push('/edit-profile')} />
+        <Group inset={52}>
+          <ListRow icon="call-outline" label="Mobile" value={`+91 ${merchant.mobile}`} />
+          <ListRow icon="mail-outline" label="Sign-in email" value={merchant.email ?? 'Not added'} />
+          <ListRow icon="location-outline" label="Address" value={[merchant.address, merchant.city, merchant.pincode].filter(Boolean).join(', ') || 'Not added'} />
+        </Group>
+      </View>
 
       <View style={styles.section}>
         <SectionLabel label="Account" />
-        <ListRow icon="create-outline" label="Edit details" onPress={() => router.push('/edit-profile')} />
-        <Divider inset={44} />
-        <ListRow icon="cash-outline" label="Payout history" onPress={() => router.push('/payouts')} />
-        <Divider inset={44} />
-        <ListRow icon="key-outline" label="Change password" onPress={() => router.push('/change-password')} />
-        <Divider inset={44} />
-        <ListRow icon="log-out-outline" label="Sign out" destructive onPress={confirmSignOut} />
-        <Divider inset={44} />
-        <ListRow icon="trash-outline" label="Delete account" destructive onPress={() => router.push('/delete-account')} />
+        <Group inset={52}>
+          <ListRow icon="key-outline" label="Change password" onPress={() => router.push('/change-password')} />
+          <ListRow icon="log-out-outline" label="Sign out" onPress={confirmSignOut} />
+          <ListRow icon="trash-outline" label="Delete account" destructive onPress={() => router.push('/delete-account')} />
+        </Group>
       </View>
+      <Txt variant="caption" tone="muted" align="center" style={styles.since}>
+        Merchant partner since {shortDate(merchant.createdAt)}
+      </Txt>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  head: { marginTop: space.md, marginBottom: space.lg },
-  card: { padding: space.lg, gap: space.xs, marginBottom: space.xl },
-  badges: { flexDirection: 'row', gap: space.xs, flexWrap: 'wrap', marginVertical: space.xxs },
+  head: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.lg, marginBottom: space.xl },
+  flex: { flex: 1 },
+  badges: { flexDirection: 'row', gap: space.xs, flexWrap: 'wrap', marginTop: space.xs },
   section: { marginTop: space.xl },
+  since: { marginTop: space.xl },
 });

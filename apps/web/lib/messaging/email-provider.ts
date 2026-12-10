@@ -1,7 +1,7 @@
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import { promises as dns } from 'dns';
-import type { SendOtpOptions, SendInvoiceOptions, MessagingResult } from './types';
+import type { NoticeEmail, SendOtpOptions, SendInvoiceOptions, MessagingResult } from './types';
 
 /** How the SMTP server is reached: by hostname (IPv4) or by its resolved IPv6 address. */
 type SmtpRoute = 'hostname' | 'ipv6';
@@ -330,6 +330,47 @@ export class EmailProvider {
       recipient: to,
       devNotice: `SMTP credentials not configured. OTP: ${otp}`,
     };
+  }
+
+  /** Service 3: a plain account notice. */
+  public async sendNotice({ to, name, subject, heading, lines }: NoticeEmail): Promise<MessagingResult> {
+    const smtp = this.smtpConfigs();
+    if (!smtp.length) {
+      console.log(`[MessagingService:Email (Dev Mode)] Notice "${subject}" to: ${to}`);
+      return { success: true, channel: 'email', messageId: `dev-email-notice-${Date.now()}`, recipient: to };
+    }
+    const html = `
+      <!DOCTYPE html>
+      <html>
+      <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${escapeHtml(subject)}</title></head>
+      <body style="margin: 0; padding: 0; background-color: #030712; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #030712; padding: 40px 20px;">
+          <tr><td align="center">
+            <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 500px; background-color: #090d16; border: 1px solid #1e293b; border-radius: 16px; overflow: hidden;">
+              <tr><td style="padding: 32px 32px 16px; text-align: center; border-bottom: 1px solid #1e293b;">
+                <h1 style="margin: 0; font-size: 24px; font-weight: 800; color: #ffffff;">LOT MORE <span style="color: #4ade80;">WINS</span></h1>
+                <p style="margin: 6px 0 0; color: #94a3b8; font-size: 13px; font-weight: 500;">${escapeHtml(heading)}</p>
+              </td></tr>
+              <tr><td style="padding: 32px;">
+                <p style="margin: 0 0 16px; color: #e2e8f0; font-size: 16px; line-height: 24px;">Hello <strong>${escapeHtml(name)}</strong>,</p>
+                ${lines.map((l) => `<p style="margin: 0 0 14px; color: #cbd5e1; font-size: 14px; line-height: 22px;">${escapeHtml(l)}</p>`).join('')}
+              </td></tr>
+              <tr><td style="background-color: #030712; padding: 20px 32px; border-top: 1px solid #1e293b; text-align: center;">
+                <p style="margin: 0; color: #475569; font-size: 12px;">© ${new Date().getFullYear()} Lot More Wins. Achariya Educational Public Trust.</p>
+              </td></tr>
+            </table>
+          </td></tr>
+        </table>
+      </body>
+      </html>`;
+    try {
+      const info = await this.send(smtp, { to, subject, text: `Hello ${name},\n\n${lines.join('\n\n')}\n\nLot More Wins`, html });
+      return { success: true, channel: 'email', messageId: info.messageId, recipient: to };
+    } catch (err: unknown) {
+      const error = err instanceof Error ? err.message : String(err);
+      console.error(`[EmailProvider:Error] Failed to send notice email to ${to}:`, error);
+      return { success: false, channel: 'email', recipient: to, error };
+    }
   }
 
   /**

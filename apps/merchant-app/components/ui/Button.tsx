@@ -74,7 +74,7 @@ export function Button({
       ) : (
         <View style={styles.row}>
           {icon}
-          <Txt variant={compact ? 'smallMedium' : 'bodyMedium'} tone={p.text} style={variant === 'primary' ? styles.primaryLabel : undefined}>
+          <Txt variant={compact ? 'smallMedium' : 'bodyMedium'} tone={p.text} numberOfLines={1} style={variant === 'primary' ? styles.primaryLabel : undefined}>
             {label}
           </Txt>
           {trailing}

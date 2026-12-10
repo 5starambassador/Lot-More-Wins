@@ -101,6 +101,17 @@ export function ListSkeleton({ rows = 4 }: { rows?: number }) {
   );
 }
 
+/** Loading shape of the screens that open with one large card over a list. */
+export function CardSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <View accessibilityLabel="Loading" style={{ gap: space.lg }}>
+      <Skeleton height={168} style={{ borderRadius: radius.xl }} />
+      <Skeleton height={76} style={{ borderRadius: radius.lg }} />
+      <ListSkeleton rows={rows} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   notice: {

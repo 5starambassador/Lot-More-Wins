@@ -116,6 +116,12 @@ export function DeleteRecordButton({ kind, id, name }: { kind: keyof typeof KIND
             <li key={item}>{item}</li>
           ))}
         </ul>
+        {!!impact?.merchantBillsKept && (
+          <p className="mb-3 text-[13px] text-stone-700">
+            Kept: {plural(impact.merchantBillsKept, 'merchant guest bill')} made here, because merchant partners earned commission on them. They will show
+            “Deleted outlet”.
+          </p>
+        )}
         <label className="block text-xs text-stone-600" htmlFor="confirm-delete">
           Type <span className="font-mono font-semibold text-stone-900">{CONFIRM_WORD}</span> to confirm
         </label>

@@ -1,37 +1,44 @@
 import { StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import type { MerchantBillItem, MerchantDisplaySettings } from '@lotmorewins/types';
-import { Txt } from './ui';
-import { dateTime, percent, rupees, walletAmount } from '../lib/format';
-import { colors, space } from '../theme/tokens';
+import { Badge, IconDot, Txt } from './ui';
+import { dateTime, percent, rupees, timeOnly, walletAmount } from '../lib/format';
+import { space } from '../theme/tokens';
 
-/** One referral bill: guest, outlet, bill amount and the commission it earned. */
-export function BillRow({ bill, display }: { bill: MerchantBillItem; display?: MerchantDisplaySettings }) {
+/** One referral bill: guest, outlet, bill amount and the commission it earned. `underDay`: the date is already in the heading above. */
+export function BillRow({ bill, display, underDay = false }: { bill: MerchantBillItem; display?: MerchantDisplaySettings; underDay?: boolean }) {
+  const cancelled = !!bill.cancelledAt;
   return (
     <View style={styles.row}>
-      <View style={styles.icon}>
-        <Ionicons name="receipt-outline" size={18} color={colors.gold} />
-      </View>
+      <IconDot icon={cancelled ? 'close-outline' : 'receipt-outline'} tone={cancelled ? 'danger' : 'gold'} />
       <View style={styles.flex}>
         <Txt variant="bodyMedium" numberOfLines={1}>
           {bill.guestName}
         </Txt>
         <Txt variant="caption" tone="muted" numberOfLines={1}>
-          {bill.outletName ?? 'Outlet'} · {dateTime(bill.createdAt)}
+          {underDay ? timeOnly(bill.createdAt) : dateTime(bill.createdAt)} · {bill.outletName ?? 'Outlet'}
         </Txt>
-        <Txt variant="caption" tone="secondary">
-          Bill {rupees(bill.billAmount)} · {percent(bill.commissionPercentage)}
+        {cancelled ? (
+          <View style={styles.badge}>
+            <Badge label="Cancelled" tone="danger" />
+          </View>
+        ) : null}
+      </View>
+      <View style={styles.amounts}>
+        <Txt variant="bodyMedium" tone={cancelled ? 'muted' : 'success'} style={cancelled && styles.struck}>
+          +{walletAmount(bill.commissionAmount, display)}
+        </Txt>
+        <Txt variant="caption" tone="muted">
+          {percent(bill.commissionPercentage)} of {rupees(bill.billAmount)}
         </Txt>
       </View>
-      <Txt variant="bodyMedium" tone="success">
-        +{walletAmount(bill.commissionAmount, display)}
-      </Txt>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
-  icon: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: colors.goldLine, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1 },
+  badge: { marginTop: 4 },
+  amounts: { alignItems: 'flex-end' },
+  struck: { textDecorationLine: 'line-through' },
 });

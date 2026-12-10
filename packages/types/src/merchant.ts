@@ -4,6 +4,8 @@
  * Money is always ₹ on the wire; the app shows it as points when `walletDisplay` is POINTS.
  */
 
+import type { BillRecord, PaginationMeta } from './index';
+
 export type MerchantStatus = 'ACTIVE' | 'PENDING' | 'SUSPENDED' | 'REJECTED';
 export type MerchantWalletDisplay = 'POINTS' | 'RUPEES';
 export type MerchantOtpPurpose = 'register' | 'reset';
@@ -11,6 +13,7 @@ export type MerchantWalletEntryType =
   | 'COMMISSION'
   | 'PAYOUT'
   | 'ADJUSTMENT'
+  | 'COMMISSION_REVERSAL'
   | 'LEGACY_WELCOME_BONUS'
   | 'LEGACY_TIER_REWARD';
 export type MerchantPayoutStatus = 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED';
@@ -58,6 +61,8 @@ export interface MerchantBillItem {
   discountAmount: number;
   commissionPercentage: number;
   commissionAmount: number;
+  /** Cancelled by the Lot More Wins team: the commission was taken back. */
+  cancelledAt: string | null;
   createdAt: string;
 }
 
@@ -68,6 +73,8 @@ export interface MerchantHome {
   balance: number;
   /** Payouts waiting to be paid by Finance. */
   pendingPayout: number;
+  /** Payouts are on hold until then because the UPI ID was just changed; null = no hold. */
+  payoutHoldUntil: string | null;
   totals: {
     guests: number;
     bills: number;
@@ -132,6 +139,8 @@ export interface MerchantPayoutItem {
   id: string;
   payoutNumber: string;
   amount: number;
+  /** What was really paid; less than `amount` when Finance paid a part (the rest returned to the wallet). */
+  paidAmount: number | null;
   status: MerchantPayoutStatus;
   upiId: string;
   requestedAt: string;
@@ -144,6 +153,7 @@ export interface MerchantPayouts {
   display: MerchantDisplaySettings;
   payouts: MerchantPayoutItem[];
   payout: { minimum: number; weekday: number; enabled: boolean };
+  payoutHoldUntil: string | null;
 }
 
 export interface MerchantOtpSent {
@@ -169,15 +179,39 @@ export interface MerchantScanResult {
   rateSource: MerchantRateSource;
 }
 
-export interface MerchantBillPreview extends MerchantScanResult {
+/** The lines between the discount and what the guest pays, calculated like an LMW bill. */
+export interface MerchantBillCharges {
+  /** The bill after the discount. */
+  taxableAmount: number;
+  serviceChargeAmount: number;
+  gstPercentage: number;
+  gstAmount: number;
+  /** Rounding to whole rupees (+/−). */
+  roundOffAmount: number;
+  /** Under the outlet's minimum bill: no guest discount. */
+  belowMinimumBill: boolean;
+}
+
+export interface MerchantBillPreview extends MerchantScanResult, MerchantBillCharges {
   billAmount: number;
   discountAmount: number;
   /** What the guest pays. */
   finalAmount: number;
   commissionAmount: number;
+  minBillAmount: number;
+  /** The guest already has an LMW bill here today for another amount; null when they have none. */
+  otherProgrammeBill: OtherProgrammeBill | null;
 }
 
-export interface MerchantOutletBill {
+/** A bill the same person already has at this outlet today in the other programme (LMW or Merchant). */
+export interface OtherProgrammeBill {
+  programme: 'LMW' | 'MERCHANT';
+  billNumber: string;
+  billAmount: number;
+  createdAt: string;
+}
+
+export interface MerchantOutletBill extends MerchantBillCharges {
   id: string;
   billNumber: string;
   merchantCode: string;
@@ -190,7 +224,21 @@ export interface MerchantOutletBill {
   finalAmount: number;
   commissionPercentage: number;
   commissionAmount: number;
+  /** Cancelled by the Super Admin: left out of every total. */
+  cancelledAt: string | null;
+  cancelReason: string | null;
   createdAt: string;
+}
+
+/** Outlet Admin billing history: LMW bills and merchant guests' bills in one list, newest first. */
+export type OutletHistoryFilter = 'all' | 'lmw' | 'merchant';
+export type OutletHistoryRow = { kind: 'LMW'; bill: BillRecord } | { kind: 'MERCHANT'; bill: MerchantOutletBill };
+
+export interface OutletHistoryPage {
+  rows: OutletHistoryRow[];
+  /** Totals of the whole filter; cancelled merchant bills are left out. */
+  summary: { billCount: number; billAmount: number; discountAmount: number; gstAmount: number; finalAmount: number };
+  meta: PaginationMeta;
 }
 
 export interface MerchantBillCreated {
@@ -229,6 +277,8 @@ export interface AdminMerchantListItem {
   balance: number;
   /** Imported from HOPE Hub. */
   imported: boolean;
+  /** The partner deleted the account; it cannot be edited or reactivated. */
+  deletedAt: string | null;
   /** Has signed in with a password (bcrypt or the HOPE one). */
   hasPassword: boolean;
   createdAt: string;
@@ -248,6 +298,7 @@ export interface AdminMerchantDetail extends AdminMerchantListItem {
   referredByText: string | null;
   paidOut: number;
   pendingPayout: number;
+  payoutHoldUntil: string | null;
   qr: MerchantQr;
   /** The rates this partner gets at each outlet taking merchant referrals. */
   outlets: MerchantOutletRate[];
@@ -294,7 +345,15 @@ export interface AdminMerchantReport {
   /** Money owed now (all time): every wallet balance, and payouts waiting to be paid. */
   liability: { walletBalance: number; pendingPayouts: number };
   paidOut: number;
-  byOutlet: { outletId: string | null; outletName: string; bills: number; sales: number; commission: number }[];
+  byOutlet: {
+    outletId: string | null;
+    outletName: string;
+    bills: number;
+    sales: number;
+    discount: number;
+    paidByGuests: number;
+    commission: number;
+  }[];
   topMerchants: { id: string; merchantCode: string; name: string; bills: number; sales: number; commission: number }[];
 }
 
@@ -305,7 +364,8 @@ export interface AdminMerchantReport {
 export interface AdminMerchantPayout extends MerchantPayoutItem {
   source: 'WEEKLY' | 'MANUAL';
   weekKey: string | null;
-  paidAmount: number | null;
+  /** Manual payouts: why it was made. */
+  note: string | null;
   settledAt: string | null;
   imported: boolean;
   merchant: { id: string; merchantCode: string; name: string; mobile: string };

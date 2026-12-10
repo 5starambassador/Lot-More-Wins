@@ -97,7 +97,13 @@ function MerchantPayoutsView() {
       toast(
         'success',
         `${r.created} payout${r.created === 1 ? '' : 's'} created (${formatINR(r.createdAmount)})`,
-        [`Week ${r.weekKey}`, r.skippedNoUpi ? `${r.skippedNoUpi} skipped: no UPI ID` : null].filter(Boolean).join(' · ')
+        [
+          `Week ${r.weekKey}`,
+          r.skippedNoUpi ? `${r.skippedNoUpi} skipped: no UPI ID` : null,
+          r.skippedUpiHold ? `${r.skippedUpiHold} on hold: UPI ID just changed` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
       );
       setConfirmRun(false);
       list.reload();
@@ -243,7 +249,14 @@ function MerchantPayoutsView() {
                 ) : (
                   list.data.payouts.map((x) => (
                     <TR key={x.id}>
-                      <TD className="font-mono text-[12px] text-stone-800">{x.payoutNumber}</TD>
+                      <TD className="font-mono text-[12px] text-stone-800">
+                        {x.payoutNumber}
+                        {x.note && (
+                          <span className="block max-w-[220px] truncate font-sans text-[11px] text-stone-500" title={x.note}>
+                            {x.note}
+                          </span>
+                        )}
+                      </TD>
                       <TD>
                         <Link href={`/merchants/${x.merchant.id}`} className="font-medium text-stone-900 hover:text-maroon-700">
                           {x.merchant.name}

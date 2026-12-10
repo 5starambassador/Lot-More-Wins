@@ -16,7 +16,8 @@ import { HttpError } from './auth';
 import { csvDateTime } from './admin-csv';
 import { istWeekday, istWeekKey } from './cash-wallet';
 import { parsePaidOn, readSheet, type SheetRow } from './finance';
-import { merchantSettings } from './merchants';
+import { merchantSettings, payoutHoldUntil } from './merchants';
+import { emailPayoutsSettled } from './merchant-emails';
 
 /**
  * Merchant payouts: LMW's weekly UPI payout engine, run on the merchant wallet.
@@ -29,7 +30,8 @@ import { merchantSettings } from './merchants';
  *
  * 1. Weekly run (cron, on the payout weekday in IST, or "Run now"): every ACTIVE partner with a UPI
  *    ID and a balance at or above the minimum gets one Pending payout for the whole balance. One
- *    weekly payout per partner per IST week, so a re-run adds nothing.
+ *    weekly payout per partner per IST week, so a re-run adds nothing. A partner who changed the UPI
+ *    ID less than 24 hours ago is skipped, and paid by the run of the next day or the day after.
  * 2. Finance downloads the Excel sheet of payouts, pays by UPI outside the system, fills in
  *    upi_txn_ref, paid_on and status (PAID / FAILED), and uploads it.
  * 3. The upload is checked row by row first; one bad row rejects the whole file. Applying runs in
@@ -42,6 +44,7 @@ import { merchantSettings } from './merchants';
 const D = Prisma.Decimal;
 const ZERO = new D(0);
 const num = (v: Prisma.Decimal | number | null | undefined) => (v == null ? 0 : Number(v));
+const DAY_MS = 24 * 60 * 60 * 1000;
 type Tx = Prisma.TransactionClient;
 type Db = Tx | typeof prisma;
 
@@ -61,21 +64,26 @@ function newPayoutNumber(now = new Date()) {
 
 type CreateOutcome =
   | { payout: MerchantPayout; reason: null }
-  | { payout: null; reason: 'NOT_ACTIVE' | 'NO_UPI' | 'BELOW_MINIMUM' | 'WEEK_EXISTS' | 'AMOUNT_TOO_HIGH' };
+  | { payout: null; reason: 'NOT_ACTIVE' | 'NOTE_REQUIRED' | 'NO_UPI' | 'UPI_HOLD' | 'BELOW_MINIMUM' | 'WEEK_EXISTS' | 'AMOUNT_TOO_HIGH' };
 
 /**
  * Creates a Pending payout and takes its amount out of the wallet. Weekly: the whole balance, if at
- * or above the minimum and no weekly payout exists for this week. Manual: `amount`, or the whole balance.
+ * or above the minimum and no weekly payout exists for this week. Manual: `amount`, or the whole
+ * balance; a SUSPENDED partner can be paid what they earned, with a note saying why.
  */
 async function createPendingPayout(
   tx: Tx,
   merchantId: string,
-  opts: { source: 'WEEKLY'; minimum: Prisma.Decimal; weekKey: string } | { source: 'MANUAL'; amount?: Prisma.Decimal }
+  opts: { source: 'WEEKLY'; minimum: Prisma.Decimal; weekKey: string } | { source: 'MANUAL'; amount?: Prisma.Decimal; note?: string; adminId: string }
 ): Promise<CreateOutcome> {
   await lockMerchantWallet(tx, merchantId);
   const merchant = await tx.merchantPartner.findUniqueOrThrow({ where: { id: merchantId } });
-  if (merchant.status !== 'ACTIVE') return { payout: null, reason: 'NOT_ACTIVE' };
+  if (merchant.status !== 'ACTIVE') {
+    if (opts.source === 'WEEKLY' || merchant.status !== 'SUSPENDED') return { payout: null, reason: 'NOT_ACTIVE' };
+    if (!opts.note) return { payout: null, reason: 'NOTE_REQUIRED' };
+  }
   if (!merchant.upiId) return { payout: null, reason: 'NO_UPI' };
+  if (payoutHoldUntil(merchant)) return { payout: null, reason: 'UPI_HOLD' };
 
   const balance = await balanceOf(tx, merchantId);
   let amount: Prisma.Decimal;
@@ -102,6 +110,7 @@ async function createPendingPayout(
       source: opts.source,
       upiId: merchant.upiId,
       weekKey: opts.source === 'WEEKLY' ? opts.weekKey : null,
+      ...(opts.source === 'MANUAL' ? { note: opts.note ?? null, createdById: opts.adminId } : {}),
     },
   });
   await tx.merchantWalletEntry.create({
@@ -122,11 +131,14 @@ async function createPendingPayout(
  */
 export async function runMerchantWeeklyPayouts(options: { now?: Date; force?: boolean } = {}): Promise<WeeklyPayoutRunResult> {
   const now = options.now ?? new Date();
-  const weekKey = istWeekKey(now);
-  const result: WeeklyPayoutRunResult = { weekKey, ran: false, reason: null, created: 0, createdAmount: 0, skippedNoUpi: 0, skippedExisting: 0 };
   const { payout: settings } = await merchantSettings();
+  // The two days after the payout day finish that run for partners whose UPI change held it back.
+  const daysLate = options.force ? 0 : (istWeekday(now) - settings.weekday + 7) % 7;
+  const catchUp = daysLate === 1 || daysLate === 2;
+  const weekKey = istWeekKey(new Date(now.getTime() - (catchUp ? daysLate * DAY_MS : 0)));
+  const result: WeeklyPayoutRunResult = { weekKey, ran: false, reason: null, created: 0, createdAmount: 0, skippedNoUpi: 0, skippedExisting: 0, skippedUpiHold: 0 };
   if (!settings.enabled && !options.force) return { ...result, reason: 'Merchant weekly payout is turned off' };
-  if (istWeekday(now) !== settings.weekday && !options.force) {
+  if (daysLate > 2) {
     return { ...result, reason: `Today is not the merchant payout day (weekday ${settings.weekday})` };
   }
   result.ran = true;
@@ -135,7 +147,12 @@ export async function runMerchantWeeklyPayouts(options: { now?: Date; force?: bo
   // Candidates from the ledger totals; each is checked again exactly under its wallet lock.
   const totals = await prisma.merchantWalletEntry.groupBy({
     by: ['merchantPartnerId'],
-    where: { merchantPartner: { status: 'ACTIVE' } },
+    where: {
+      merchantPartner: {
+        status: 'ACTIVE',
+        ...(catchUp ? { upiChangedAt: { gte: new Date(now.getTime() - (daysLate + 2) * DAY_MS) } } : {}),
+      },
+    },
     _sum: { amount: true },
   });
   const candidates = totals.filter((t) => (t._sum.amount ?? ZERO).gte(minimum) && (t._sum.amount ?? ZERO).gt(0)).map((t) => t.merchantPartnerId);
@@ -150,6 +167,7 @@ export async function runMerchantWeeklyPayouts(options: { now?: Date; force?: bo
       result.created++;
       created = created.add(outcome.payout.amount);
     } else if (outcome.reason === 'NO_UPI') result.skippedNoUpi++;
+    else if (outcome.reason === 'UPI_HOLD') result.skippedUpiHold!++;
     else if (outcome.reason === 'WEEK_EXISTS') result.skippedExisting++;
   }
   result.createdAmount = created.toNumber();
@@ -157,18 +175,30 @@ export async function runMerchantWeeklyPayouts(options: { now?: Date; force?: bo
 }
 
 /** Super Admin: a payout outside the weekly run (the whole balance, or a part of it). */
-export async function createManualMerchantPayout(merchantId: string, amount?: number): Promise<AdminMerchantPayout> {
+export async function createManualMerchantPayout(
+  merchantId: string,
+  input: { amount?: number; note?: string },
+  adminId: string
+): Promise<AdminMerchantPayout> {
   const exists = await prisma.merchantPartner.findUnique({ where: { id: merchantId }, select: { id: true } });
   if (!exists) throw new HttpError(404, 'Merchant partner not found', 'NOT_FOUND');
   const outcome = await prisma.$transaction(
-    (tx) => createPendingPayout(tx, merchantId, { source: 'MANUAL', amount: amount != null ? new D(amount).toDecimalPlaces(2) : undefined }),
+    (tx) =>
+      createPendingPayout(tx, merchantId, {
+        source: 'MANUAL',
+        amount: input.amount != null ? new D(input.amount).toDecimalPlaces(2) : undefined,
+        note: input.note,
+        adminId,
+      }),
     { maxWait: 10_000, timeout: 20_000 }
   );
   if (!outcome.payout) {
     const messages = {
-      NOT_ACTIVE: 'Only an active merchant partner can be paid out',
+      NOT_ACTIVE: 'Only an active or suspended merchant partner can be paid out',
+      NOTE_REQUIRED: 'This merchant partner is suspended. Add a note saying why they are being paid.',
+      UPI_HOLD: 'The UPI ID was changed less than 24 hours ago. Payouts are on hold until then.',
       NO_UPI: 'This merchant partner has no UPI ID yet',
-      BELOW_MINIMUM: 'The wallet balance is zero',
+      BELOW_MINIMUM: 'There is no money in the wallet to pay out',
       AMOUNT_TOO_HIGH: 'The amount is more than the wallet balance',
       WEEK_EXISTS: 'This week’s payout already exists',
     } as const;
@@ -259,6 +289,7 @@ function toAdminPayout(p: PayoutRow): AdminMerchantPayout {
     paidOn: p.paidOn ? p.paidOn.toISOString().slice(0, 10) : null,
     upiTxnRef: p.upiTxnRef,
     failureNote: p.failureNote,
+    note: p.note,
     settledAt: p.settledAt?.toISOString() ?? null,
     imported: p.hopePayoutId != null,
     merchant: p.merchantPartner,
@@ -488,7 +519,8 @@ export async function uploadMerchantPayoutSheet(
   if (!input.apply || previewResult.errorCount > 0) return previewResult;
 
   const fileHash = crypto.createHash('sha256').update(data).digest('hex');
-  return prisma.$transaction(
+  const settledIds: string[] = [];
+  const applied = await prisma.$transaction(
     async (tx) => {
       // Lock every affected wallet (sorted, so concurrent uploads cannot deadlock), then check again.
       const ids = [...new Set(preview.filter((p) => p.payout).map((p) => p.payout!.merchantPartnerId))].sort();
@@ -528,6 +560,7 @@ export async function uploadMerchantPayoutSheet(
         if (updated.count !== 1) {
           throw new HttpError(409, `Row ${p.result.row}: payout ${payout.payoutNumber} was settled meanwhile. Nothing was changed.`, 'SHEET_STALE');
         }
+        settledIds.push(payout.id);
         const returned = paid ? payout.amount.minus(p.paidAmount!) : payout.amount;
         if (returned.gt(0)) {
           await tx.merchantWalletEntry.create({
@@ -547,6 +580,8 @@ export async function uploadMerchantPayoutSheet(
     },
     { maxWait: 15_000, timeout: 120_000 }
   );
+  emailPayoutsSettled(settledIds);
+  return applied;
 }
 
 export async function listMerchantPayoutUploads(limit = 50): Promise<PayoutUploadRecord[]> {

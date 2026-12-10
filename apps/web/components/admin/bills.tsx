@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import type { BillRecord } from '@lotmorewins/types';
+import type { AdminMerchantBill, AdminTransactionRow, BillRecord } from '@lotmorewins/types';
 import { ArrowUpRight, Mail, MessageCircle, Receipt, Trash2 } from 'lucide-react';
 import { Badge, Tag } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,8 +31,63 @@ export function BillParty({ bill }: { bill: BillRecord }) {
   );
 }
 
+/** A merchant referral bill in the same columns. */
+function MerchantBillRow({ bill, hideOutlet, onSelect }: { bill: AdminMerchantBill; hideOutlet?: boolean; onSelect?: (bill: AdminMerchantBill) => void }) {
+  const cancelled = Boolean(bill.cancelledAt);
+  return (
+    <TR
+      interactive
+      onClick={() => onSelect?.(bill)}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect?.(bill))}
+      tabIndex={0}
+      aria-label={`Open merchant bill ${bill.billNumber}`}
+      className={cancelled ? 'opacity-60' : undefined}
+    >
+      <TD>
+        <p className="font-mono text-[12px] font-medium text-stone-800">{bill.billNumber}</p>
+        <p className="text-xs text-stone-500" title={formatDateTime(bill.createdAt)}>
+          {formatRelative(bill.createdAt)}
+        </p>
+      </TD>
+      <TD className="max-w-[220px]">
+        <p className="truncate font-medium text-stone-900">{bill.guestName}</p>
+        <p className="truncate text-xs text-stone-500">via {bill.merchantName}</p>
+      </TD>
+      {!hideOutlet && <TD className="max-w-[180px] truncate">{bill.outletName ?? (bill.imported ? 'From HOPE' : 'Deleted outlet')}</TD>}
+      <TD>
+        <div className="flex flex-wrap items-center gap-1">
+          <Tag gold>Merchant guest</Tag>
+          {cancelled && <Badge tone="danger">Cancelled</Badge>}
+        </div>
+      </TD>
+      <TD align="right" className="font-medium text-stone-900">
+        {formatINR(bill.billAmount)}
+      </TD>
+      <TD align="right">
+        <span className="text-stone-700">{formatINR(bill.discountAmount)}</span>
+        <span className="block text-[11px] text-stone-400">{formatNumber(bill.discountPercentage)}%</span>
+      </TD>
+      <TD align="right">
+        <span className="text-stone-700">{bill.gstAmount > 0 ? formatINR(bill.gstAmount) : '—'}</span>
+        {bill.gstAmount > 0 && <span className="block text-[11px] text-stone-400">{formatNumber(bill.gstPercentage)}%</span>}
+      </TD>
+      <TD align="right" className="font-medium text-stone-900">
+        {formatINR(bill.finalAmount)}
+      </TD>
+      <TD align="right" className="text-stone-700">
+        {formatINR(bill.commissionAmount)}
+        <span className="block text-[11px] text-stone-400">commission</span>
+      </TD>
+      <TD className="text-stone-400">—</TD>
+    </TR>
+  );
+}
+
+/** `rows`: LMW and merchant bills together (used instead of `bills`); merchant rows open with `onSelectMerchant`. */
 export function BillsTable({
   bills,
+  rows,
+  onSelectMerchant,
   loading,
   onSelect,
   hideOutlet,
@@ -40,6 +95,8 @@ export function BillsTable({
   emptyDescription = 'Bills appear here as soon as an outlet completes a sale.',
 }: {
   bills: BillRecord[] | null;
+  rows?: AdminTransactionRow[] | null;
+  onSelectMerchant?: (bill: AdminMerchantBill) => void;
   loading?: boolean;
   onSelect: (bill: BillRecord) => void;
   hideOutlet?: boolean;
@@ -47,7 +104,8 @@ export function BillsTable({
   emptyDescription?: string;
 }) {
   const cols = hideOutlet ? 8 : 9;
-  if (!loading && bills && bills.length === 0) {
+  const list = rows ?? bills?.map((bill): AdminTransactionRow => ({ programme: 'LMW', bill })) ?? null;
+  if (!loading && list && list.length === 0) {
     return <EmptyState icon={Receipt} title={emptyTitle} description={emptyDescription} />;
   }
   return (
@@ -68,10 +126,14 @@ export function BillsTable({
           </tr>
         </THead>
         <TBody>
-          {loading || !bills ? (
+          {loading || !list ? (
             <SkeletonRows cols={cols} rows={6} />
           ) : (
-            bills.map((bill) => {
+            list.map((row) => {
+              if (row.programme === 'MERCHANT') {
+                return <MerchantBillRow key={row.bill.id} bill={row.bill} hideOutlet={hideOutlet} onSelect={onSelectMerchant} />;
+              }
+              const bill = row.bill;
               const n = NOTIFICATION_STATUS[bill.notification.status];
               return (
                 <TR

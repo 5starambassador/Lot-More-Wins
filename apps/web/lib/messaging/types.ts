@@ -43,6 +43,15 @@ export interface SendInvoiceOptions {
   downloadLink: string | null;
 }
 
+/** A plain account email: a heading and a few lines of text. */
+export interface NoticeEmail {
+  to: string;
+  name: string;
+  subject: string;
+  heading: string;
+  lines: string[];
+}
+
 export interface MessagingResult {
   success: boolean;
   channel: 'email' | 'whatsapp';

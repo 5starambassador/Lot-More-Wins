@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { Suspense, useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Receipt, Search } from 'lucide-react';
+import type { AdminMerchantBill } from '@lotmorewins/types';
 import { DateRangeFilter, FilterBar, NO_DATES, dateQuery, readDateRange } from '@/components/admin/filter-bar';
+import { MerchantBillDrawer } from '@/components/admin/merchant-bill-drawer';
 import { MerchantTabs, RATE_SOURCE } from '@/components/admin/merchants';
-import { Tag } from '@/components/ui/badge';
+import { Badge, Tag } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Alert, EmptyState } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/input';
@@ -29,6 +31,7 @@ function MerchantBillsView() {
   const merchantId = params.get('merchantId') ?? '';
   const [dates, setDates] = useState(() => readDateRange(params));
   const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<AdminMerchantBill | null>(null);
   const q = useDebounced(search.trim());
 
   useEffect(() => {
@@ -67,7 +70,7 @@ function MerchantBillsView() {
     <>
       <PageHeader
         title="Merchant bills"
-        description="Bills outlets recorded for guests referred by merchant partners: what the guest paid and the commission earned."
+        description="Bills outlets recorded for guests referred by merchant partners: what the guest paid and the commission earned. Open a bill to see its tax or cancel it; cancelled bills are not counted."
         meta={list.data && <Tag className="tabular">{formatNumber(list.data.meta.total)} {filtered ? 'matching' : 'total'}</Tag>}
       />
       <MerchantTabs />
@@ -155,14 +158,22 @@ function MerchantBillsView() {
                   <SkeletonRows cols={9} rows={8} />
                 ) : (
                   bills.map((b) => (
-                    <TR key={b.id}>
+                    <TR
+                      key={b.id}
+                      interactive
+                      tabIndex={0}
+                      className={b.cancelledAt ? 'opacity-60' : undefined}
+                      onClick={() => setSelected(b)}
+                      onKeyDown={(e) => e.key === 'Enter' && setSelected(b)}
+                    >
                       <TD>
                         <p className="font-mono text-[12px] text-stone-800">{b.billNumber}</p>
                         <p className="text-[11px] text-stone-400">{formatDateTime(b.createdAt)}</p>
+                        {b.cancelledAt && <Badge tone="danger">Cancelled</Badge>}
                       </TD>
-                      <TD className="text-stone-700">{b.outletName ?? '—'}</TD>
+                      <TD className="text-stone-700">{b.outletName ?? (b.imported ? '—' : 'Deleted outlet')}</TD>
                       <TD>
-                        <Link href={`/merchants/${b.merchantId}`} className="font-medium text-stone-900 hover:text-maroon-700">
+                        <Link href={`/merchants/${b.merchantId}`} onClick={(e) => e.stopPropagation()} className="font-medium text-stone-900 hover:text-maroon-700">
                           {b.merchantName}
                         </Link>
                         <p className="font-mono text-[11px] text-stone-500">{b.merchantCode}</p>
@@ -198,6 +209,15 @@ function MerchantBillsView() {
           />
         )}
       </Panel>
+
+      <MerchantBillDrawer
+        bill={selected}
+        onClose={() => setSelected(null)}
+        onCancelled={(bill) => {
+          setSelected(bill);
+          list.reload();
+        }}
+      />
     </>
   );
 }

@@ -37,18 +37,24 @@ export const ENTRY_TYPE: Record<MerchantWalletEntryType, string> = {
   COMMISSION: 'Commission',
   PAYOUT: 'Payout',
   ADJUSTMENT: 'Correction',
+  COMMISSION_REVERSAL: 'Commission taken back',
   LEGACY_WELCOME_BONUS: 'Welcome bonus (HOPE)',
   LEGACY_TIER_REWARD: 'Tier reward (HOPE)',
 };
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-/** Partners · Bills · Settings, above each Merchant Partners page. */
+/** The status badge: a deleted account is SUSPENDED in the database but shown as Deleted. */
+export const merchantBadge = (m: { status: MerchantStatus; deletedAt: string | null }): { label: string; tone: Tone } =>
+  m.deletedAt ? { label: 'Deleted', tone: 'neutral' } : MERCHANT_STATUS[m.status];
+
+/** Partners · Bills · Outlet statement · Settings, above each Merchant Partners page. */
 export function MerchantTabs() {
   const pathname = usePathname();
   const tabs = [
-    { href: '/merchants', label: 'Partners', active: pathname === '/merchants' || /^\/merchants\/[^/]+$/.test(pathname) && !/\/(bills|settings)$/.test(pathname) },
+    { href: '/merchants', label: 'Partners', active: pathname === '/merchants' || /^\/merchants\/[^/]+$/.test(pathname) && !/\/(bills|settings|statement)$/.test(pathname) },
     { href: '/merchants/bills', label: 'Bills', active: pathname.startsWith('/merchants/bills') },
+    { href: '/merchants/statement', label: 'Outlet statement', active: pathname.startsWith('/merchants/statement') },
     { href: '/merchants/settings', label: 'Settings & outlets', active: pathname.startsWith('/merchants/settings') },
   ];
   return (
@@ -109,6 +115,16 @@ function fromMerchant(m: AdminMerchantDetail): FormState {
   };
 }
 
+/** Clears the partner's own rate; it takes effect when the form is saved. */
+function UseDefaultRate({ show, onClick }: { show: boolean; onClick: () => void }) {
+  if (!show) return null;
+  return (
+    <button type="button" onClick={onClick} className="mt-1.5 text-xs font-medium text-maroon-700 hover:underline">
+      Use the default rate instead
+    </button>
+  );
+}
+
 const pct = (v: string) => (v.trim() === '' ? null : Number(v));
 
 /** Add a merchant partner (no `merchant`) or edit one. */
@@ -146,7 +162,7 @@ export function MerchantFormDrawer({
       name: form.name,
       contactName: form.contactName || null,
       mobile: form.mobile,
-      email: form.email || null,
+      email: form.email,
       businessType: form.businessType || null,
       address: form.address || null,
       city: form.city || null,
@@ -175,7 +191,7 @@ export function MerchantFormDrawer({
       open={open}
       onClose={() => !busy && onClose()}
       title={merchant ? `Edit ${merchant.name}` : 'Add merchant partner'}
-      subtitle={merchant ? merchant.merchantCode : 'They sign in to the Merchant app with this mobile; "Forgot password" sets their password.'}
+      subtitle={merchant ? merchant.merchantCode : 'We email them how to set a password and sign in to the Merchant app.'}
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={busy}>
@@ -202,7 +218,7 @@ export function MerchantFormDrawer({
           <Field label="Mobile" htmlFor="m-mobile" required>
             <Input id="m-mobile" inputMode="numeric" prefix="+91" value={form.mobile} onChange={set('mobile')} />
           </Field>
-          <Field label="Email" htmlFor="m-email">
+          <Field label="Email" htmlFor="m-email" hint="The partner signs in to the Merchant app with this email" required>
             <Input id="m-email" type="email" value={form.email} onChange={set('email')} />
           </Field>
         </div>
@@ -226,9 +242,11 @@ export function MerchantFormDrawer({
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Own commission %" htmlFor="m-com" hint="Empty = the outlet's rate, then the default.">
             <Input id="m-com" inputMode="decimal" suffix="%" value={form.commissionOverride} onChange={set('commissionOverride')} />
+            <UseDefaultRate show={form.commissionOverride !== ''} onClick={() => setForm((f) => ({ ...f, commissionOverride: '' }))} />
           </Field>
           <Field label="Own guest discount %" htmlFor="m-dis" hint="Empty = the outlet's rate, then the default.">
             <Input id="m-dis" inputMode="decimal" suffix="%" value={form.discountOverride} onChange={set('discountOverride')} />
+            <UseDefaultRate show={form.discountOverride !== ''} onClick={() => setForm((f) => ({ ...f, discountOverride: '' }))} />
           </Field>
         </div>
         <Field label="Status" htmlFor="m-status">

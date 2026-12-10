@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Banknote, Copy, Pencil, Receipt, Users, Wallet } from 'lucide-react';
-import type { AdminMerchantDetail, MerchantStatus } from '@lotmorewins/types';
+import type { AdminMerchantBill, AdminMerchantDetail, MerchantStatus } from '@lotmorewins/types';
 import { useAdminAccess } from '@/components/admin/admin-access';
-import { ENTRY_TYPE, MERCHANT_STATUS, MerchantFormDrawer, MerchantTabs, RATE_SOURCE } from '@/components/admin/merchants';
+import { MerchantBillDrawer } from '@/components/admin/merchant-bill-drawer';
+import { ENTRY_TYPE, MERCHANT_STATUS, merchantBadge, MerchantFormDrawer, MerchantTabs, RATE_SOURCE } from '@/components/admin/merchants';
 import { PAYOUT_STATUS } from '@/components/admin/revised-labels';
 import { Badge, Tag } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -38,6 +39,7 @@ export default function MerchantDetailPage({ params }: { params: Promise<{ id: s
   const { data: m, error, reload, setData } = useAdminQuery(() => adminApi.getAdminMerchant(id).then((r) => r.data), [id]);
 
   const [editing, setEditing] = useState(false);
+  const [bill, setBill] = useState<AdminMerchantBill | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [amount, setAmount] = useState('');
@@ -83,7 +85,10 @@ export default function MerchantDetailPage({ params }: { params: Promise<{ id: s
     }
     if (dialog.kind === 'payout') {
       return run(async () => {
-        const res = await adminApi.createAdminMerchantPayout(m.id, amount.trim() ? Number(amount) : undefined);
+        const res = await adminApi.createAdminMerchantPayout(m.id, {
+          ...(amount.trim() ? { amount: Number(amount) } : {}),
+          ...(note.trim() ? { note: note.trim() } : {}),
+        });
         return `Payout ${res.data.payoutNumber} created for ${formatINR(res.data.amount)}`;
       });
     }
@@ -109,19 +114,36 @@ export default function MerchantDetailPage({ params }: { params: Promise<{ id: s
         meta={
           m && (
             <>
-              <Badge tone={MERCHANT_STATUS[m.status].tone}>{MERCHANT_STATUS[m.status].label}</Badge>
+              <Badge tone={merchantBadge(m).tone}>{merchantBadge(m).label}</Badge>
               <Tag className="font-mono">{m.merchantCode}</Tag>
               {m.imported && <Tag>From HOPE Hub</Tag>}
             </>
           )
         }
-        actions={m && <StatusActions m={m} onPick={open} onEdit={() => setEditing(true)} />}
+        actions={m && !m.deletedAt && <StatusActions m={m} onPick={open} onEdit={() => setEditing(true)} />}
       />
       <MerchantTabs />
 
       {m?.status === 'PENDING' && (
         <Alert tone="warning" className="mb-6" title="Waiting for approval">
           Outlets cannot bill guests for this partner until you approve them.
+        </Alert>
+      )}
+
+      {m?.deletedAt && (
+        <Alert tone="info" className="mb-6" title={`Account deleted by the partner on ${formatDate(m.deletedAt)}`}>
+          Their personal details were erased. Bills, commission and payouts are kept for the accounts. This account cannot be reactivated; the same person
+          can register again as a new partner.
+        </Alert>
+      )}
+      {m?.payoutHoldUntil && (
+        <Alert tone="warning" className="mb-6" title={`Payouts on hold until ${formatDateTime(m.payoutHoldUntil)}`}>
+          The partner changed the UPI ID in the app. For safety no payout is created for 24 hours.
+        </Alert>
+      )}
+      {m && m.balance < 0 && (
+        <Alert tone="warning" className="mb-6" title={`The wallet is ${formatINR(Math.abs(m.balance))} below zero`}>
+          A bill was cancelled after its commission was paid out. The next commissions make it up before anything is paid again.
         </Alert>
       )}
 
@@ -224,7 +246,7 @@ export default function MerchantDetailPage({ params }: { params: Promise<{ id: s
                   <Wallet className="h-3.5 w-3.5" /> Correct wallet
                 </Button>
                 {canPay && (
-                  <Button size="sm" variant="secondary" onClick={() => open({ kind: 'payout' })} disabled={m.balance <= 0}>
+                  <Button size="sm" variant="secondary" onClick={() => open({ kind: 'payout' })} disabled={m.balance <= 0 || !!m.deletedAt || !!m.payoutHoldUntil}>
                     <Banknote className="h-3.5 w-3.5" /> Create payout
                   </Button>
                 )}
@@ -293,6 +315,9 @@ export default function MerchantDetailPage({ params }: { params: Promise<{ id: s
                     <TD className="font-mono text-[12px] text-stone-800">{p.payoutNumber}</TD>
                     <TD align="right" className="font-medium text-stone-900">
                       {formatINR(p.amount)}
+                      {p.paidAmount !== null && p.paidAmount !== p.amount && (
+                        <span className="block text-[11px] font-normal text-stone-500">Paid {formatINR(p.paidAmount)}</span>
+                      )}
                     </TD>
                     <TD className="font-mono text-[12px] text-stone-600">{p.upiId}</TD>
                     <TD className="whitespace-nowrap text-stone-500">{formatDateTime(p.requestedAt)}</TD>
@@ -328,7 +353,7 @@ export default function MerchantDetailPage({ params }: { params: Promise<{ id: s
       <Panel className="mb-6">
         <PanelHeader
           title="Bills"
-          description="Latest 50 merchant referral bills."
+          description="Latest 50 merchant referral bills. Open one to see its tax or cancel it."
           actions={
             m && m.bills > 0 && (
               <Link href={`/merchants/bills?merchantId=${m.id}`} className="text-xs font-medium text-maroon-700 hover:underline">
@@ -355,12 +380,20 @@ export default function MerchantDetailPage({ params }: { params: Promise<{ id: s
               </THead>
               <TBody>
                 {m?.recentBills.map((b) => (
-                  <TR key={b.id}>
+                  <TR
+                    key={b.id}
+                    interactive
+                    tabIndex={0}
+                    className={b.cancelledAt ? 'opacity-60' : undefined}
+                    onClick={() => setBill(b)}
+                    onKeyDown={(e) => e.key === 'Enter' && setBill(b)}
+                  >
                     <TD>
                       <p className="font-mono text-[12px] text-stone-800">{b.billNumber}</p>
                       <p className="text-[11px] text-stone-400">{formatDateTime(b.createdAt)}</p>
+                      {b.cancelledAt && <Badge tone="danger">Cancelled</Badge>}
                     </TD>
-                    <TD className="text-stone-700">{b.outletName ?? '—'}</TD>
+                    <TD className="text-stone-700">{b.outletName ?? (b.imported ? '—' : 'Deleted outlet')}</TD>
                     <TD>
                       <p className="text-stone-800">{b.guestName}</p>
                       <p className="tabular text-[11px] text-stone-500">{b.guestMobile}</p>
@@ -382,7 +415,7 @@ export default function MerchantDetailPage({ params }: { params: Promise<{ id: s
       </Panel>
 
       <Panel>
-        <PanelHeader title="Guests" description="Guests attributed to this partner (the first partner who referred them)." />
+        <PanelHeader title="Guests" description="Guests this partner referred first. Only bills made with this partner's own QR are counted." />
         {m && m.guestList.length === 0 ? (
           <EmptyState icon={Users} title="No guests yet" />
         ) : (
@@ -415,6 +448,15 @@ export default function MerchantDetailPage({ params }: { params: Promise<{ id: s
           </TableScroll>
         )}
       </Panel>
+
+      <MerchantBillDrawer
+        bill={bill}
+        onClose={() => setBill(null)}
+        onCancelled={(next) => {
+          setBill(next);
+          reload();
+        }}
+      />
 
       {m && (
         <MerchantFormDrawer open={editing} onClose={() => setEditing(false)} merchant={m} onSaved={(next) => setData(() => next)} />
@@ -452,7 +494,8 @@ export default function MerchantDetailPage({ params }: { params: Promise<{ id: s
           dialog?.kind === 'status' ? dialog.label : dialog?.kind === 'cancel' ? 'Cancel payout' : 'Save'
         }
         confirmDisabled={
-          (dialog?.kind === 'adjust' && (!amount.trim() || note.trim().length < 3)) || (dialog?.kind === 'cancel' && note.trim().length < 3)
+          (dialog?.kind === 'adjust' && (!amount.trim() || note.trim().length < 3)) || (dialog?.kind === 'cancel' && note.trim().length < 3) ||
+          (dialog?.kind === 'payout' && m?.status === 'SUSPENDED' && note.trim().length < 3)
         }
       >
         {(dialog?.kind === 'adjust' || dialog?.kind === 'payout' || dialog?.kind === 'cancel' || formError) && (
@@ -463,8 +506,12 @@ export default function MerchantDetailPage({ params }: { params: Promise<{ id: s
                 <Input id="dlg-amount" inputMode="decimal" prefix="₹" value={amount} onChange={(e) => setAmount(e.target.value)} />
               </Field>
             )}
-            {(dialog?.kind === 'adjust' || dialog?.kind === 'cancel') && (
-              <Field label="Reason" htmlFor="dlg-note">
+            {dialog !== null && dialog.kind !== 'status' && (
+              <Field
+                label={dialog.kind === 'payout' && m?.status !== 'SUSPENDED' ? 'Note (optional)' : 'Reason'}
+                htmlFor="dlg-note"
+                hint={dialog.kind === 'payout' && m?.status === 'SUSPENDED' ? 'This partner is suspended: say why they are being paid.' : undefined}
+              >
                 <Input id="dlg-note" value={note} onChange={(e) => setNote(e.target.value)} />
               </Field>
             )}

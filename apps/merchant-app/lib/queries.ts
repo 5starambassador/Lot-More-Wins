@@ -13,6 +13,8 @@ export function useHome() {
       updateMerchant(home.merchant);
       return home;
     },
+    // While awaiting approval, check every minute so an approval shows (or a rejection signs out) without a manual refresh.
+    refetchInterval: (query) => (query.state.data?.merchant.status === 'PENDING' ? 60_000 : false),
   });
 }
 

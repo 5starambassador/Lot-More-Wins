@@ -8,6 +8,7 @@ import { Badge, Button, Divider, Field, IconMark, InfoRow, Notice, Panel, Txt } 
 import apiClient, { describeError, errorCode, isAuthError } from '../../lib/api';
 import { formatINR, formatPercent, formatPoints, newIdempotencyKey, walletCapText } from '../../lib/format';
 import { Breakdown } from './AmountStep';
+import { OtherProgrammeNotice } from './OtherProgrammeNotice';
 import { colors, fonts, space } from '../../theme/tokens';
 
 const PREVIEW_DEBOUNCE_MS = 450;
@@ -205,6 +206,8 @@ export function RedeemStep({
 
       {notice && <Notice tone="warning" message={notice} onDismiss={() => setNotice(null)} />}
       {error && <Notice tone="error" message={error} onDismiss={dead ? undefined : () => setError(null)} />}
+
+      <OtherProgrammeNotice bill={preview?.otherProgrammeBill} />
 
       {preview ? (
         <Panel style={styles.card}>

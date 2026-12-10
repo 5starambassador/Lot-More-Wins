@@ -16,7 +16,7 @@ export function formatINRCompact(amount: number): string {
 }
 
 export function formatPercent(value: number): string {
-  return `${Number.isInteger(value) ? value : value.toFixed(2)}%`;
+  return `${Number(value.toFixed(2))}%`;
 }
 
 export function formatPoints(points: number): string {

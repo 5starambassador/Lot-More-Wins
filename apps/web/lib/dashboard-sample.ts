@@ -182,6 +182,19 @@ function sampleBill(i: number, now: number, at: AdminOutletOption | null): BillR
  * each is filled from the sample days that fall inside it. `outletId` (one of SAMPLE_OUTLETS)
  * narrows the bill-based figures to that outlet's share; any other id shows every outlet.
  */
+/** Sample merchant referral sales: about an eighth of the sample LMW sales. */
+function sampleMerchantSales(t: BillTotals) {
+  const billAmount = Math.round(t.billAmount * 0.12);
+  const discountAmount = Math.round(billAmount * 0.075);
+  return {
+    billCount: Math.round(t.billCount * 0.12),
+    billAmount,
+    discountAmount,
+    finalAmount: billAmount - discountAmount,
+    commissionAmount: Math.round(billAmount * 0.075),
+  };
+}
+
 export function sampleDashboard(range: AdminDashboard['range'], buckets: AdminTrendPoint[], outletId?: string): AdminDashboard {
   const now = Date.now();
   const today = todayIst();
@@ -321,6 +334,10 @@ export function sampleDashboard(range: AdminDashboard['range'], buckets: AdminTr
       SENT: period.billCount - failedMessages - skippedMessages - pendingMessages,
       FAILED: failedMessages,
       SKIPPED: skippedMessages,
+    },
+    merchantProgramme: {
+      period: sampleMerchantSales(period),
+      previousPeriod: sampleMerchantSales(totals(days, 0.87)),
     },
     topOutlets: !period.billCount
       ? []

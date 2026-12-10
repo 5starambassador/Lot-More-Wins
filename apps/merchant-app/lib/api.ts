@@ -36,6 +36,13 @@ export const setUnauthorizedHandler = (fn: () => void) => {
   onUnauthorized = fn;
 };
 
+/** Codes the server sends (403) for an account the team has rejected or suspended. */
+const ACCOUNT_BLOCKED_CODES = new Set(['MERCHANT_REJECTED', 'MERCHANT_SUSPENDED']);
+let onAccountBlocked: ((message: string) => void) | null = null;
+export const setAccountBlockedHandler = (fn: (message: string) => void) => {
+  onAccountBlocked = fn;
+};
+
 export async function api<T>(path: string, init: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -64,6 +71,10 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   }
   if (!res.ok || json.success === false) {
     if (res.status === 401 && init.auth !== false) onUnauthorized?.();
+    // Rejected or suspended by the Lot More Wins team: sign out and show the reason on the login page.
+    if (res.status === 403 && init.auth !== false && json.code && ACCOUNT_BLOCKED_CODES.has(json.code)) {
+      onAccountBlocked?.(json.message || 'Your account can no longer be used. Please contact the Lot More Wins team.');
+    }
     throw new ApiError(json.message || 'Something went wrong. Please try again.', res.status, json.code);
   }
   return json.data as T;

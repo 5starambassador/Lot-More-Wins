@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { confirmAction, notify } from '../lib/confirm';
 import { Button, Field, Glass, Notice, Screen, TopBar, Txt } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useSignOut } from '../lib/use-sign-out';
-import { space } from '../theme/tokens';
+import { colors, space } from '../theme/tokens';
 
 const WHAT_HAPPENS = [
   'Your name, contact person, mobile, email, address and UPI ID are erased.',
@@ -27,7 +28,7 @@ export default function DeleteAccountScreen() {
     setError(null);
     try {
       await api('/merchant/me', { method: 'DELETE', body: { password } });
-      Alert.alert('Account deleted', 'Your merchant partner account has been deleted.');
+      notify('Account deleted', 'Your merchant partner account has been deleted.');
       await signOut();
     } catch (e) {
       setError(errorMessage(e));
@@ -37,10 +38,7 @@ export default function DeleteAccountScreen() {
   };
 
   const confirm = () =>
-    Alert.alert('Delete your account?', 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void remove() },
-    ]);
+    confirmAction('Delete your account?', 'This cannot be undone.', 'Delete', () => void remove());
 
   return (
     <Screen footer={<Button label="Delete my account" variant="danger" onPress={confirm} loading={busy} disabled={!password} />}>
@@ -49,9 +47,12 @@ export default function DeleteAccountScreen() {
         <Txt variant="bodyMedium">What happens</Txt>
         <View style={styles.list}>
           {WHAT_HAPPENS.map((line) => (
-            <Txt key={line} variant="small" tone="secondary">
-              •  {line}
-            </Txt>
+            <View key={line} style={styles.point}>
+              <View style={styles.dot} />
+              <Txt variant="small" tone="secondary" style={styles.pointText}>
+                {line}
+              </Txt>
+            </View>
           ))}
         </View>
         <Txt variant="caption" tone="muted" style={styles.note}>
@@ -65,7 +66,11 @@ export default function DeleteAccountScreen() {
 }
 
 const styles = StyleSheet.create({
-  card: { marginBottom: space.lg },
-  list: { marginTop: space.sm, gap: space.xs },
-  note: { marginTop: space.md },
+  card: { padding: space.lg, marginTop: space.md, marginBottom: space.lg },
+  list: { marginTop: space.sm, gap: space.sm },
+  point: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  // Centred on the first line of the small text (line height 20).
+  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.gold, marginTop: 8 },
+  pointText: { flex: 1 },
+  note: { marginTop: space.md, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
 });

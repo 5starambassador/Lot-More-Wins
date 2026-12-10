@@ -34,6 +34,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
   tone = 'primary',
   busy,
   confirmDisabled,
@@ -45,6 +46,7 @@ export function ConfirmDialog({
   title: string;
   description?: React.ReactNode;
   confirmLabel?: string;
+  cancelLabel?: string;
   tone?: 'primary' | 'danger';
   busy?: boolean;
   /** Keeps the confirm button disabled, e.g. until a typed confirmation matches. */
@@ -88,7 +90,7 @@ export function ConfirmDialog({
           {children && <div className="px-6 pb-2 pl-20">{children}</div>}
           <div className="mt-4 flex justify-end gap-2 border-t border-stone-150 bg-stone-25 px-6 py-3.5">
             <Button variant="secondary" onClick={close} disabled={busy}>
-              Cancel
+              {cancelLabel}
             </Button>
             <Button ref={confirmRef} variant={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} loading={busy} disabled={confirmDisabled}>
               {confirmLabel}

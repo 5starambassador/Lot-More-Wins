@@ -179,6 +179,7 @@ async function main() {
                 billAmount: bill,
                 discountPercentage: pct(discount),
                 discountAmount: discount,
+                taxableAmount: bill.minus(discount),
                 finalAmount: bill.minus(discount),
                 commissionPercentage: pct(commission),
                 commissionAmount: commission,

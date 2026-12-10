@@ -164,7 +164,7 @@ export default function ScanScreen() {
   const onMerchantCompleted = (bill: MerchantOutletBill, replayed: boolean) => {
     setMerchantDone({ bill, replayed });
     setStep('done');
-    queryClient.invalidateQueries({ queryKey: ['merchant-bills'] });
+    queryClient.invalidateQueries({ queryKey: ['transactions'] });
   };
 
   const onCompleted = (bill: BillRecord, replayed: boolean) => {

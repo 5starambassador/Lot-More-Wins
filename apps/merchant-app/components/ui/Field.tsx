@@ -9,8 +9,8 @@ import { Txt } from './Txt';
  */
 export const Field = forwardRef<
   TextInputInstance,
-  TextInputProps & { label: string; error?: string | null; hint?: string; prefix?: string; accessory?: ReactNode }
->(function Field({ label, error, hint, prefix, accessory, onFocus, onBlur, style, ...input }, ref) {
+  TextInputProps & { label: string; error?: string | null; hint?: string; prefix?: string; accessory?: ReactNode; required?: boolean }
+>(function Field({ label, error, hint, prefix, accessory, required, onFocus, onBlur, style, ...input }, ref) {
   const [focused, setFocused] = useState(false);
   const borderColor = error ? colors.danger : focused ? colors.gold : colors.line;
 
@@ -18,6 +18,11 @@ export const Field = forwardRef<
     <View style={styles.wrap}>
       <Txt variant="smallMedium" tone="secondary" style={styles.label}>
         {label}
+        {required ? (
+          <Txt variant="smallMedium" tone="danger">
+            {' *'}
+          </Txt>
+        ) : null}
       </Txt>
       <View style={[styles.box, { borderColor }]}>
         {prefix ? (
@@ -41,7 +46,7 @@ export const Field = forwardRef<
             onBlur?.(e);
           }}
           style={[styles.input, style]}
-          accessibilityLabel={label}
+          accessibilityLabel={required ? `${label}, required` : label}
           {...input}
         />
         {accessory}

@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
     const { outlet } = await requireOutletAdmin(req);
     const parsed = merchantBillPreviewSchema.safeParse(await readJson(req));
     if (!parsed.success) return validationError(parsed.error);
-    return ok(await previewMerchantBill(outlet, parsed.data.code, parsed.data.billAmount));
+    return ok(await previewMerchantBill(outlet, parsed.data.code, parsed.data.billAmount, parsed.data.guestMobile));
   } catch (error) {
     return handleRouteError(error, 'POST /api/outlet/merchant/bills/preview');
   }

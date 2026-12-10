@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/admin/transactions — every bill across outlets, filterable (search, outlet, partner,
- * type, message status, range preset and/or from–to dates), with totals for the filter.
+ * programme, type, message status, range preset and/or from–to dates), with totals for the filter.
  * `format=csv` downloads every matching bill.
  */
 export async function GET(req: NextRequest) {
@@ -23,12 +23,14 @@ export async function GET(req: NextRequest) {
     const { page, limit } = parsed.data;
     if (parsed.data.format === 'csv') return csvResponse('transactions', await transactionsCsv(parsed.data));
 
-    const { total, bills, summary } = await listTransactions(parsed.data);
+    const { total, bills, rows, summary, merchantSummary } = await listTransactions(parsed.data);
     const totalPages = Math.max(1, Math.ceil(total / limit));
     return ok({
       bills,
+      rows,
       meta: { page, limit, total, totalPages, hasNextPage: page < totalPages, hasPrevPage: page > 1 },
       summary,
+      merchantSummary,
     });
   } catch (error) {
     return handleRouteError(error, 'GET /api/admin/transactions');

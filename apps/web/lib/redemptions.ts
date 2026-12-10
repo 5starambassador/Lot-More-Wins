@@ -22,6 +22,7 @@ import {
 import { getProgramSettings, requireConfiguredSettings } from './settings';
 import { availablePoints, lockWallet, redeemQrWorth, rupeeValueOf, spendWalletPoints } from './points';
 import { redeemedNotificationRow } from './partner-notifications';
+import { checkOtherProgramme, lockPersonAtOutlet } from './cross-programme';
 
 /**
  * Wallet redemption. The partner generates a short-lived, single-use redeem QR in the app, worth
@@ -310,12 +311,13 @@ export async function previewRedeemBill(
     availablePoints(prisma, partnerId),
   ]);
   assertRedeemEnabled(settings);
-  return calculateRedeemBill(
+  const calc = calculateRedeemBill(
     settings,
     { qrMaxPoints: usableWorth(maxPoints, balance), balancePoints: balance, partnerCategory: partner.category },
     input.billAmount,
     outletBillTerms(settings, outlet)
   );
+  return { ...calc, otherProgrammeBill: await checkOtherProgramme(prisma, 'LMW', outlet.id, partner.mobile, input.billAmount) };
 }
 
 function generateBillNumber() {
@@ -373,6 +375,9 @@ export async function createRedeemBill(
         await assertQrUnused(tx, tokenId);
 
         const partner = await activePartner(tx, partnerId);
+        // The same meal must not also be a merchant referral bill.
+        await lockPersonAtOutlet(tx, outlet.id, partner.mobile);
+        await checkOtherProgramme(tx, 'LMW', outlet.id, partner.mobile, input.billAmount);
         const settings = await requireConfiguredSettings(tx);
         assertRedeemEnabled(settings);
         const balance = await availablePoints(tx, partnerId);
