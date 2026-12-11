@@ -255,6 +255,9 @@ importers:
       '@lotmorewins/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@lotmorewins/invite':
+        specifier: workspace:*
+        version: link:../../packages/invite
       '@lotmorewins/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -349,6 +352,9 @@ importers:
 
   packages/api-client:
     dependencies:
+      '@lotmorewins/invite':
+        specifier: workspace:*
+        version: link:../invite
       '@lotmorewins/types':
         specifier: workspace:*
         version: link:../types
@@ -361,6 +367,22 @@ importers:
         version: 5.9.3
 
   packages/config: {}
+
+  packages/invite:
+    dependencies:
+      qrcode:
+        specifier: ^1.5.4
+        version: 1.5.4
+    devDependencies:
+      '@lotmorewins/config':
+        specifier: workspace:*
+        version: link:../config
+      '@types/qrcode':
+        specifier: ^1.5.6
+        version: 1.5.6
+      typescript:
+        specifier: ^5.6.3
+        version: 5.9.3
 
   packages/types:
     devDependencies:

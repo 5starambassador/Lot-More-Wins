@@ -122,6 +122,8 @@ export interface PartnerOnboardingPayload {
   dateOfBirth?: string | null;
   /** Optional: omitted or null when the partner did not answer. */
   referredBy?: PartnerReferredByPayload | null;
+  /** An invite's referral code, checked by the server; used in place of referredBy. */
+  referralCode?: string | null;
   /** UPI ID (name@handle) for cash reward payouts. Not asked at registration; added later in Profile. */
   upiId?: string | null;
   otp: string;

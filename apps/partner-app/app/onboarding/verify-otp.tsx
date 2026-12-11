@@ -4,7 +4,10 @@ import { useRouter } from 'expo-router';
 import * as Haptics from '../../lib/haptics';
 import { useOnboardingStore } from '../../store/onboarding-store';
 import { useAuthStore } from '../../store/auth-store';
+import { ApiClientError } from '@lotmorewins/api-client';
+import { isReferralErrorCode } from '@lotmorewins/invite';
 import apiClient from '../../lib/api';
+import { referrals } from '../../lib/referral';
 import { describeError } from '../../lib/queries';
 import { OnboardingShell } from '../../components/onboarding/OnboardingShell';
 import { Button, Notice, OtpInput, Txt } from '../../components/ui';
@@ -59,6 +62,8 @@ export default function VerifyOtpScreen() {
         pincode: onboarding.pincode,
         dateOfBirth: onboarding.dateOfBirth,
         referredBy: onboarding.referredBy,
+        // Only a code the server has confirmed: an older server does not know the field.
+        ...(onboarding.referralCode ? { referralCode: onboarding.referralCode } : null),
         upiId: onboarding.upiId || null,
         otp: code,
       });
@@ -75,7 +80,14 @@ export default function VerifyOtpScreen() {
       onboarding.reset();
     } catch (err) {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      setErrorMsg(describeError(err));
+      if (err instanceof ApiClientError && isReferralErrorCode(err.code)) {
+        // The code stopped working since step 1 (or is their own): it must not block the account.
+        onboarding.dropReferral();
+        await referrals.discard();
+        setErrorMsg(`${describeError(err)} It has been removed. Tap Create account to continue without it.`);
+      } else {
+        setErrorMsg(describeError(err));
+      }
     } finally {
       setIsVerifying(false);
     }

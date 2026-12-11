@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from 'next/server';
  * port / origin). Native apps do not send an Origin and are unaffected.
  * - Development: any http://localhost:* or http://127.0.0.1:* origin, or a private-LAN
  *   address (192.168.x.x, 10.x.x.x, 172.16-31.x.x) so a phone browser on the same Wi-Fi can test.
- * - Always: the programme's own sites (the Partner App web version and the landing page).
+ * - Always: the programme's own sites (the Partner and Merchant App web versions, the landing page).
  * - Otherwise: only origins listed in CORS_ALLOWED_ORIGINS (comma separated).
  * Credentials (cookies) are never allowed cross-origin: the mobile apps use Bearer tokens,
  * and the Super Admin cookie session stays same-origin only.
@@ -14,7 +14,12 @@ import { NextResponse, type NextRequest } from 'next/server';
 const LOCAL_ORIGIN =
   /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$/;
 
-const SITE_ORIGINS = ['https://partner.lotmorewins.com', 'https://lotmorewins.com', 'https://www.lotmorewins.com'];
+const SITE_ORIGINS = [
+  'https://partner.lotmorewins.com',
+  'https://merchant.lotmorewins.com',
+  'https://lotmorewins.com',
+  'https://www.lotmorewins.com',
+];
 
 function isAllowedOrigin(origin: string): boolean {
   if (SITE_ORIGINS.includes(origin)) return true;

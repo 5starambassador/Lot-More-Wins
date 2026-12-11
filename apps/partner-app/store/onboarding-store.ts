@@ -8,6 +8,8 @@ interface OnboardingState {
   email: string;
   /** Optional "Referred by" answer; null when left blank. */
   referredBy: PartnerReferredByPayload | null;
+  /** The referral code the server has confirmed, if any. */
+  referralCode: string | null;
   /** UPI ID for cash reward payouts. */
   upiId: string;
   city: string;
@@ -22,8 +24,11 @@ interface OnboardingState {
     mobile: string;
     email: string;
     referredBy: PartnerReferredByPayload | null;
+    referralCode: string | null;
     upiId: string;
   }) => void;
+  /** The server refused the referral: registration goes on without it. */
+  dropReferral: () => void;
   setAddress: (details: { city: string; state: string; pincode: string }) => void;
   setDateOfBirth: (dateOfBirth: string | null) => void;
   setMessagingMode: (mode: MessagingMode) => void;
@@ -35,6 +40,7 @@ const initialState = {
   mobile: '',
   email: '',
   referredBy: null as PartnerReferredByPayload | null,
+  referralCode: null as string | null,
   upiId: '',
   city: '',
   state: '',
@@ -47,6 +53,7 @@ export const useOnboardingStore = create<OnboardingState>((set) => ({
   ...initialState,
 
   setContact: (details) => set(details),
+  dropReferral: () => set({ referredBy: null, referralCode: null }),
   setAddress: (details) => set(details),
   setDateOfBirth: (dateOfBirth) => set({ dateOfBirth }),
   setMessagingMode: (messagingMode) => set({ messagingMode }),

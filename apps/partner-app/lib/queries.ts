@@ -48,6 +48,11 @@ export function useHome() {
   });
 }
 
+/** The partner's own permanent invite link. It never changes, only the count of people who joined does. */
+export function useInvite() {
+  return useQuery({ queryKey: ['invite'], queryFn: async () => (await apiClient.getInvite('partner')).data });
+}
+
 const NOTIFICATIONS_PAGE_SIZE = 30;
 
 /** The whole activity feed, loaded a page at a time as the list is scrolled. */

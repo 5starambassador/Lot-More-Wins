@@ -1,6 +1,6 @@
 {
   "name": "@lotmorewins/partner-app",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "main": "expo-router/entry",
   "private": true,
   "scripts": {
@@ -16,11 +16,13 @@
     "@expo-google-fonts/poppins": "^0.2.3",
     "@expo/vector-icons": "^15.0.3",
     "@lotmorewins/api-client": "link:../../packages/api-client",
+    "@lotmorewins/invite": "link:../../packages/invite",
     "@lotmorewins/types": "link:../../packages/types",
     "@lotmorewins/validation": "link:../../packages/validation",
     "@react-native-community/datetimepicker": "9.2.1",
     "@tanstack/react-query": "^5.66.0",
     "expo": "~58.0.26",
+    "expo-application": "~58.1.2",
     "expo-asset": "~58.0.21",
     "expo-build-properties": "~58.0.12",
     "expo-camera": "~58.0.14",

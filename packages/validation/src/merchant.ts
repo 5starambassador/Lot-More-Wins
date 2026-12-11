@@ -56,6 +56,8 @@ export const merchantRegisterSchema = z.object({
   pincode: z.string().trim().regex(/^\d{6}$/, 'Please enter a 6-digit pincode'),
   upiId: merchantUpiSchema,
   referredBy: z.string().trim().max(120).optional().nullable(),
+  /** An invite's referral code. Checked strictly, and used in place of referredBy. */
+  referralCode: z.string().trim().max(40).optional().nullable(),
   otp,
   password: merchantPasswordSchema,
 });

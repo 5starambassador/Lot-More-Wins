@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
+import { inviteCopy, inviteMessage } from '@lotmorewins/invite';
 import type { PartnerRegistrationReferral } from '@lotmorewins/types';
 import { Button, Divider, Glass, ListSkeleton, SectionLabel, StateView, TopBar, Txt } from '../components/ui';
 import * as Haptics from '../lib/haptics';
 import { loadInviteImage, shareInvite } from '../lib/invite';
-import { describeError, useHome, useRegistrationReferrals } from '../lib/queries';
+import { describeError, useInvite, useRegistrationReferrals } from '../lib/queries';
 import { formatDate, formatDateTimeFull } from '../lib/format';
 import { useAuthStore } from '../store/auth-store';
 import { canvasFill, colors, fonts, GUTTER, radius, space } from '../theme/tokens';
@@ -100,17 +101,17 @@ function RegistrationRow({ item }: { item: PartnerRegistrationReferral }) {
 
 /**
  * Invite & Partner Registration Referrals:
- * - Top share panel with the partner's profile code (Partner ID) & Share button
- * - Step-by-step guide explaining how friends enter the Partner ID in "Referred by"
+ * - Top share panel with the partner's profile code (Partner ID), their own invite link & Share button
+ * - Step-by-step guide: the link fills in "Referred by", or friends enter the Partner ID
  * - Total partner registration referral counts & paginated history
  */
 export default function InviteReferralsScreen() {
   const { partner } = useAuthStore();
-  const home = useHome();
+  const invite = useInvite();
   const referrals = useRegistrationReferrals();
   const [sharing, setSharing] = useState(false);
 
-  const imageUrl = home.data?.inviteImageUrl;
+  const imageUrl = invite.data?.imageUrl;
   // Preload ahead of tap so web share starts synchronously inside the click handler.
   const image = useQuery({
     queryKey: ['invite-image', imageUrl ?? null],
@@ -120,18 +121,18 @@ export default function InviteReferralsScreen() {
   });
 
   const partnerCode = partner?.partnerCode ?? '';
+  const copy = inviteCopy('PARTNER', partnerCode || 'your Partner ID');
   const registrations = useMemo(() => referrals.data?.pages.flatMap((p) => p.registrations) ?? [], [referrals.data]);
   const summary = referrals.data?.pages[0]?.summary;
 
   const handleShare = async () => {
-    if (sharing) return;
+    const own = invite.data;
+    if (sharing || !own?.eligible) return;
     setSharing(true);
     try {
       Haptics.selectionAsync();
       await shareInvite({
-        partnerName: partner?.name,
-        partnerCode,
-        downloadUrl: home.data?.appDownloadUrl,
+        message: inviteMessage({ type: 'PARTNER', inviterName: own.inviterName, code: own.code, url: own.url }),
         imageUrl,
         image: image.data,
       });
@@ -152,7 +153,7 @@ export default function InviteReferralsScreen() {
           </View>
           <View style={styles.flex}>
             <Txt variant="overline" tone="gold">
-              Your Partner ID (Profile Code)
+              {copy.codeLabel}
             </Txt>
             <Txt style={styles.partnerCode} selectable>
               {partnerCode || '—'}
@@ -160,37 +161,39 @@ export default function InviteReferralsScreen() {
           </View>
         </View>
         <Txt variant="small" tone="secondary">
-          Invite family and friends to join the Lot More Partner app and ask them to enter your Partner ID while registering.
+          {copy.intro}
         </Txt>
-        <Button
-          label="Share Lot More Wins app"
-          icon={<Ionicons name="share-social-outline" size={18} color={colors.textOnGold} />}
-          onPress={handleShare}
-          loading={sharing}
-        />
+        {invite.data?.eligible ? (
+          <Txt variant="small" tone="gold" selectable>
+            {invite.data.url}
+          </Txt>
+        ) : null}
+        {invite.isError ? (
+          <Button label="Couldn’t load your link. Try again" variant="secondary" onPress={() => void invite.refetch()} />
+        ) : invite.data && !invite.data.eligible ? (
+          <Txt variant="small" tone="secondary">
+            {copy.notEligible}
+          </Txt>
+        ) : (
+          <Button
+            label={copy.shareLabel}
+            icon={<Ionicons name="share-social-outline" size={18} color={colors.textOnGold} />}
+            onPress={handleShare}
+            loading={sharing || invite.isLoading}
+          />
+        )}
       </Glass>
 
       {/* Steps Card */}
       <View style={styles.section}>
         <SectionLabel label="How to refer a registration" />
         <Glass rounded={radius.lg} style={styles.stepsCard}>
-          <StepRow
-            number={1}
-            title="Share the Lot More Wins app"
-            body="Tap Share above to send the app download link along with your Partner ID to your friend."
-          />
-          <Divider />
-          <StepRow
-            number={2}
-            title='Select "Partner" in Referred by'
-            body='While creating their new account, ask them to tap "Partner" under the "Referred by" input field.'
-          />
-          <Divider />
-          <StepRow
-            number={3}
-            title="Enter your Profile Code"
-            body={`Have them enter your Partner ID (${partnerCode || 'your profile code'}) in the Partner ID box and finish registering. Their signup will be counted below.`}
-          />
+          {copy.steps.map((step, i) => (
+            <Fragment key={step.title}>
+              {i > 0 ? <Divider /> : null}
+              <StepRow number={i + 1} title={step.title} body={step.body} />
+            </Fragment>
+          ))}
         </Glass>
       </View>
 
@@ -198,11 +201,11 @@ export default function InviteReferralsScreen() {
       <View style={styles.section}>
         <SectionLabel label="Partner registration counts" />
         <View style={styles.stats}>
-          <Stat value={(summary?.totalRegistrations ?? 0).toLocaleString('en-IN')} label="Total partner registrations" />
+          <Stat value={(summary?.totalRegistrations ?? 0).toLocaleString('en-IN')} label={copy.countLabel} />
           <Stat value={(summary?.thisMonthRegistrations ?? 0).toLocaleString('en-IN')} label="Joined this month" />
         </View>
         <Txt variant="caption" tone="muted" align="center" style={styles.note}>
-          Counts every active partner who registered by entering your Partner ID in the Referred by field.
+          Counts every active partner who registered with your invite link or your Partner ID.
         </Txt>
       </View>
 
@@ -212,7 +215,7 @@ export default function InviteReferralsScreen() {
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.root}>
-      <TopBar title="Invite & referrals" />
+      <TopBar title={copy.pageTitle} />
       {referrals.isLoading ? (
         <ScrollView contentContainerStyle={[styles.pad, styles.grow]}>
           {listHeader}
@@ -246,7 +249,7 @@ export default function InviteReferralsScreen() {
               refreshing={referrals.isRefetching && !referrals.isFetchingNextPage}
               onRefresh={() => {
                 void referrals.refetch();
-                void home.refetch();
+                void invite.refetch();
               }}
               tintColor={colors.gold}
             />
@@ -256,7 +259,7 @@ export default function InviteReferralsScreen() {
             <StateView
               icon="people-outline"
               title="No partner registrations yet"
-              message={`Share the app above and ask friends to enter ${partnerCode || 'your Partner ID'} under "Referred by" when they register.`}
+              message={`Share your invite above. Friends who register with it show here.`}
             />
           }
           ListFooterComponent={

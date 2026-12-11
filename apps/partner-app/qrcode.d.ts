@@ -1,4 +1,4 @@
-/** The part of `qrcode` (the QR encoder react-native-qrcode-svg is built on) that lib/qr-png.ts uses. */
+/** The part of `qrcode` (the QR encoder react-native-qrcode-svg is built on) that @lotmorewins/invite's qr-png uses. */
 declare module 'qrcode' {
   interface QRCodeModules {
     /** Modules per side. */

@@ -1,3 +1,4 @@
+import type { InviteApp, InviteInfo, ReferralCheck } from '@lotmorewins/invite';
 import type {
   ApiResponse,
   HealthCheckResponse,
@@ -298,6 +299,16 @@ export class ApiClient {
 
   public registerPartner(payload: PartnerOnboardingPayload): Promise<ApiResponse<PartnerOnboardingResponse>> {
     return this.post<ApiResponse<PartnerOnboardingResponse>>('/partner/onboarding', payload);
+  }
+
+  /** Public: whether a referral code can be used to register in `app`, and who it belongs to. */
+  public checkReferral(code: string, app: InviteApp): Promise<ApiResponse<ReferralCheck>> {
+    return this.get<ApiResponse<ReferralCheck>>(`/invite/${encodeURIComponent(code)}`, { params: { app } });
+  }
+
+  /** The signed-in partner's or outlet's own permanent invite link. */
+  public getInvite(role: 'partner' | 'outlet'): Promise<ApiResponse<InviteInfo>> {
+    return this.get<ApiResponse<InviteInfo>>(`/${role}/invite`);
   }
 
   /** Partner sign-in, step 1: sends a one-time code on the channel set by the Super Admin. */

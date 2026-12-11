@@ -2,7 +2,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
 import { Button, Screen, StateView, TopBar, Txt } from '../components/ui';
-import { useHome } from '../lib/queries';
+import { useHome, useQrCard } from '../lib/queries';
 import { errorMessage } from '../lib/api';
 import { percent } from '../lib/format';
 import { bestDiscount, shareQr } from '../lib/share';
@@ -11,6 +11,7 @@ import { colors, GUTTER, radius, space } from '../theme/tokens';
 /** Full-size referral QR on a white pass, for the guest to show (or the outlet to scan) at the counter. */
 export default function MyQrScreen() {
   const { data, error, refetch } = useHome();
+  const card = useQrCard(data?.merchant.merchantCode, data?.merchant.status === 'ACTIVE');
   const { width } = useWindowDimensions();
   if (!data) {
     return (
@@ -28,7 +29,7 @@ export default function MyQrScreen() {
   const active = data.merchant.status === 'ACTIVE';
   const size = Math.min(280, width - GUTTER * 2 - space.xl * 2);
   return (
-    <Screen footer={<Button label="Share link" disabled={!active} icon={<Ionicons name="share-social-outline" size={18} color={colors.textOnGold} />} onPress={() => shareQr(data)} />}>
+    <Screen footer={<Button label="Share QR" disabled={!active} icon={<Ionicons name="share-social-outline" size={18} color={colors.textOnGold} />} onPress={() => shareQr(data, card.data)} />}>
       <TopBar title="My referral QR" />
       <View style={styles.center}>
         <View style={styles.pass}>

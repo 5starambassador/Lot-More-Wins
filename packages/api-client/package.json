@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@lotmorewins/invite": "workspace:*",
     "@lotmorewins/types": "workspace:*"
   },
   "devDependencies": {

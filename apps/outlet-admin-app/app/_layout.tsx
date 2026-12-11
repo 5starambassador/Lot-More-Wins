@@ -81,6 +81,7 @@ export default function RootLayout() {
             <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
             <Stack.Screen name="bill/[id]" />
             <Stack.Screen name="merchant-bill/[id]" />
+            <Stack.Screen name="invite" />
           </Stack>
           {isRestoring && (
             <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>

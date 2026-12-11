@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import prisma from '@/lib/prisma';
 import { claimPendingPoints } from '@/lib/points';
 import { activeQrInclude, duplicatePartnerField, parseDateOnly, partnerSession, referredByData } from '@/lib/partners';
+import { partnerReferralFields } from '@/lib/invites';
 import { claimedNotificationRow } from '@/lib/partner-notifications';
 import { fail, handleRouteError, ok, readJson, validationError } from '@/lib/api-response';
 import { partnerOnboardingSchema } from '@lotmorewins/validation';
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
   try {
     const parsed = partnerOnboardingSchema.safeParse(await readJson(req));
     if (!parsed.success) return validationError(parsed.error);
-    const { name, mobile, email, city, state, pincode, dateOfBirth, referredBy, upiId, password, confirmPassword, otp } =
+    const { name, mobile, email, city, state, pincode, dateOfBirth, referredBy, referralCode, upiId, password, confirmPassword, otp } =
       parsed.data;
     if (password !== undefined) {
       if (password.length < 6) return fail(400, 'Password must be at least 6 characters', 'VALIDATION_ERROR');
@@ -38,6 +39,12 @@ export async function POST(req: NextRequest) {
       const field = existingPartner.mobile === mobile ? 'mobile number' : 'email address';
       return fail(409, `An account with this ${field} already exists. Please sign in instead.`, 'ACCOUNT_EXISTS');
     }
+
+    // An invite's code is checked before the OTP is used up, so a refused one can be dropped and
+    // the same code sent again. Without one, "Referred by" is recorded as typed, as before.
+    const referredByFields = referralCode
+      ? await partnerReferralFields(referralCode, { mobile, email })
+      : await referredByData(referredBy);
 
     // 2. Authoritative OTP verification check: a verified record for the mobile or email, or
     // the submitted OTP matching one of the pending records. A code is valid for 10 minutes from
@@ -82,7 +89,6 @@ export async function POST(req: NextRequest) {
     const partnerCode = `LMW-P-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const defaultDiscountQrToken = `LMW-DISC-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
     const referralQrToken = `LMW-REF-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
-    const referredByFields = await referredByData(referredBy);
 
     // 4. Atomic creation in database
     const { partner, claimedPoints } = await prisma.$transaction(

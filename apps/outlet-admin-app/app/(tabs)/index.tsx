@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useQueryClient } from '@tanstack/react-query';
 import type { BillRecord, MerchantOutletBill, MerchantScanResult, RedeemScanResult, ReferredCustomerInput, ScanResult } from '@lotmorewins/types';
@@ -13,6 +13,7 @@ import { AmountStep } from '../../components/scan/AmountStep';
 import { BillDone } from '../../components/scan/BillDone';
 import { RedeemStep } from '../../components/scan/RedeemStep';
 import { MerchantBillDone, MerchantBillStep } from '../../components/scan/MerchantBillStep';
+import { InviteCard } from '../../components/InviteCard';
 import { useSession } from '../../store/session-store';
 import { colors, space } from '../../theme/tokens';
 
@@ -90,6 +91,7 @@ function Steps({ current, referral, redeeming, merchant }: { current: Step; refe
 
 export default function ScanScreen() {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const outlet = useSession((s) => s.outlet);
   const signOut = useSession((s) => s.signOut);
 
@@ -207,6 +209,12 @@ export default function ScanScreen() {
           />
         )}
 
+        {step === 'scan' && (
+          <View style={styles.invite}>
+            <InviteCard onPress={() => router.push('/invite')} />
+          </View>
+        )}
+
         {step === 'partner' && scan && (
           <>
             <PartnerCard scan={scan} />
@@ -273,6 +281,7 @@ const styles = StyleSheet.create({
   stepCell: { flex: 1 },
   stepBar: { height: 3, borderRadius: 2, backgroundColor: colors.line },
   stepLabel: { marginTop: 6 },
+  invite: { marginTop: space.xl },
   next: { marginBottom: space.md },
   secondary: { marginTop: space.sm },
 });

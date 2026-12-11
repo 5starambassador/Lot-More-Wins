@@ -40,6 +40,8 @@ export default function RootLayout() {
             <Stack.Screen name="(auth)" />
             <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
             <Stack.Screen name="my-qr" />
+            <Stack.Screen name="invite-merchants" />
+            <Stack.Screen name="invite/[code]" options={{ animation: 'none' }} />
             <Stack.Screen name="payouts" />
             <Stack.Screen name="edit-profile" />
             <Stack.Screen name="change-password" />

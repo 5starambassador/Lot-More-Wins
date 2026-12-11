@@ -132,6 +132,8 @@ export const partnerOnboardingSchema = z
     ...partnerAddressFields,
     dateOfBirth: dateOfBirthSchema.optional().nullable(),
     referredBy: referredBySchema.optional().nullable(),
+    /** An invite's referral code. Checked strictly, and used in place of referredBy. */
+    referralCode: z.string().trim().max(40).optional().nullable(),
     /** Optional: the Partner App no longer asks for it at registration (partners add it in Profile); older app versions still send it. */
     upiId: upiIdSchema.optional().nullable(),
     /** The current app sends none (code sign-in only); v1.0.0 apps send one, which the partner then signs in with. */

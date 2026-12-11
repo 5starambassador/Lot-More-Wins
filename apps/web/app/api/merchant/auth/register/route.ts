@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { merchantRegisterSchema } from '@lotmorewins/validation';
 import prisma from '@/lib/prisma';
+import { merchantReferralFields } from '@/lib/invites';
 import { consumeMerchantOtp, findMerchantByEmail, hashMerchantPassword, merchantSession, newMerchantCode } from '@/lib/merchants';
 import { fail, handleRouteError, ok, readJson, validationError } from '@/lib/api-response';
 
@@ -23,6 +24,8 @@ export async function POST(req: NextRequest) {
     if (await findMerchantByEmail(d.email)) {
       return fail(409, 'This email is already registered. Please sign in.', 'EMAIL_EXISTS');
     }
+    // Before the OTP is used up, so a refused referral code can be dropped and the form sent again.
+    const referral = await merchantReferralFields(d.referralCode, d.referredBy, { mobile: d.mobile, email: d.email });
     await consumeMerchantOtp('register', d.email, d.otp);
 
     try {
@@ -39,7 +42,7 @@ export async function POST(req: NextRequest) {
           city: d.city,
           pincode: d.pincode,
           upiId: d.upiId,
-          referredByText: d.referredBy || null,
+          ...referral,
           status: 'PENDING',
         },
       });

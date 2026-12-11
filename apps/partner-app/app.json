@@ -3,7 +3,7 @@
     "name": "Lot More Wins Partner",
     "slug": "partner-lot-more-wins-app",
     "owner": "webdeveloperachariyas-team",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "lotmorewins-partner",
@@ -13,7 +13,10 @@
       "bundleIdentifier": "com.lotmorewins.partner",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
-      }
+      },
+      "associatedDomains": [
+        "applinks:superadmin.lotmorewins.com"
+      ]
     },
     "android": {
       "adaptiveIcon": {
@@ -21,7 +24,7 @@
         "backgroundColor": "#D12426"
       },
       "package": "com.lotmorewins.partner",
-      "versionCode": 16,
+      "versionCode": 17,
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
@@ -35,6 +38,23 @@
         "android.permission.READ_MEDIA_VIDEO",
         "android.permission.READ_MEDIA_AUDIO",
         "android.permission.RECORD_AUDIO"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "superadmin.lotmorewins.com",
+              "pathPrefix": "/invite/LMW-"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
       ]
     },
     "web": {

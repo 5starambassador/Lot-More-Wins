@@ -6,18 +6,16 @@ import { Txt } from '../ui/Txt';
 const LOGO = require('../../assets/brand/logo.png');
 
 const RING = 2;
-/** The square artwork is drawn a little smaller than its white disc so the round crop never touches it. */
-const ART_SCALE = 0.8;
+/** Corner rounding as a share of the size: the shape Google Play gives the store icon. */
+const CORNER = 0.22;
 
-/** The Lot More logo on a round white disc inside the gradient gold ring. */
+/** The Play Store icon, whole, with rounded corners inside the gradient gold frame. */
 export function BrandLogo({ size = 64 }: { size?: number }) {
-  const disc = size - RING * 2;
-  const art = Math.round(disc * ART_SCALE);
+  const art = size - RING * 2;
+  const radius = size * CORNER;
   return (
-    <View style={[styles.ring, goldFrame, { width: size, height: size, borderRadius: size / 2 }]}>
-      <View style={[styles.disc, { width: disc, height: disc, borderRadius: disc / 2 }]}>
-        <Image source={LOGO} accessibilityLabel="Lot More" contentFit="contain" style={{ width: art, height: art }} />
-      </View>
+    <View style={[styles.ring, goldFrame, { width: size, height: size, borderRadius: radius }]}>
+      <Image source={LOGO} accessibilityLabel="Lot More" contentFit="cover" style={[styles.art, { width: art, height: art, borderRadius: radius - RING }]} />
     </View>
   );
 }
@@ -34,5 +32,5 @@ export function Wordmark({ size = 'md' }: { size?: 'sm' | 'md' }) {
 
 const styles = StyleSheet.create({
   ring: { alignItems: 'center', justifyContent: 'center' },
-  disc: { backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  art: { backgroundColor: '#FFFFFF' },
 });

@@ -1142,6 +1142,8 @@ model MerchantPartner {
   commissionOverride Decimal?      @map("commission_override") @db.Decimal(5, 2)
   discountOverride   Decimal?      @map("discount_override") @db.Decimal(5, 2)
   referredByText     String?       @map("referred_by_text")
+  /// The merchant whose invite this partner registered with. Set once, at registration.
+  referredByMerchantId String?     @map("referred_by_merchant_id")
   hopePartnerId      String?       @unique @map("hope_partner_id")
   /// Carried by every session token; raised on a password change or reset, which signs out other phones.
   sessionVersion     Int           @default(0) @map("session_version")
@@ -1152,12 +1154,16 @@ model MerchantPartner {
   createdAt          DateTime      @default(now()) @map("created_at")
   updatedAt          DateTime      @updatedAt @map("updated_at")
 
+  referredByMerchant MerchantPartner?  @relation("MerchantReferredBy", fields: [referredByMerchantId], references: [id], onDelete: SetNull)
+  referredMerchants  MerchantPartner[] @relation("MerchantReferredBy")
+
   guests  MerchantGuest[]
   bills   MerchantBill[]
   entries MerchantWalletEntry[]
   payouts MerchantPayout[]
 
   @@index([status])
+  @@index([referredByMerchantId])
   @@map("merchant_partners")
 }
 

@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import type { MerchantHome, MerchantPayouts, MerchantReferrals, MerchantWallet } from '@lotmorewins/types';
+import type { InviteInfo } from '@lotmorewins/invite';
+import type { MerchantHome, MerchantPayouts, MerchantReferrals, MerchantWallet, PartnerQrCardResponse } from '@lotmorewins/types';
 import { api } from './api';
 import { useAuthStore } from '../store/auth-store';
 
@@ -24,6 +25,19 @@ export function useWallet() {
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => api<MerchantWallet>(`/merchant/wallet${pageParam ? `?cursor=${encodeURIComponent(pageParam)}` : ''}`),
     getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+/** The merchant's own permanent invite link, and how many merchants joined with it. */
+export const useInvite = () => useQuery({ queryKey: ['invite'], queryFn: () => api<InviteInfo>('/merchant/invite') });
+
+/** The guest QR as a branded picture (PNG, base64), loaded ahead of the tap on Share. */
+export function useQrCard(merchantCode: string | undefined, active: boolean) {
+  return useQuery({
+    queryKey: ['qr-card', merchantCode],
+    queryFn: async () => (await api<PartnerQrCardResponse>('/merchant/qr-card')).base64,
+    enabled: !!merchantCode && active,
+    staleTime: Infinity,
   });
 }
 

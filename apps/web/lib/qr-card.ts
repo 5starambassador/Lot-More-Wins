@@ -5,8 +5,8 @@ import QRCode from 'qrcode';
 import sharp from 'sharp';
 
 /**
- * Branded QR card the Partner App downloads and shares: the Lot More logo and title at the top,
- * the QR on an ivory plate, then the code itself, all on the app's red gradient.
+ * Branded QR card the Partner App and the Merchant App download and share: the Lot More logo and title at the top,
+ * the QR on an ivory plate, then the code itself, all on the app's own gradient.
  *
  * Drawn as an SVG and rasterised with sharp. Text is converted to outlines with the bundled
  * Poppins fonts, so the image never depends on fonts installed on the server.
@@ -19,8 +19,13 @@ const H = 1350;
 const CX = W / 2;
 const WHITE = '#FFFFFF';
 const GOLD = '#F5C542';
+
+/** Card colours per app: background gradient (top, middle, bottom) and the QR modules. */
+const THEMES = {
+  partner: { bg: ['#8C0A0A', '#750505', '#430202'], ink: '#750505' },
+  merchant: { bg: ['#0F4A42', '#0A3A33', '#04201C'], ink: '#0A3A33' },
+} as const;
 const IVORY = '#FBF7F0';
-const QR_INK = '#750505';
 
 let cache: { semibold: opentype.Font; medium: opentype.Font; logo: string } | null = null;
 
@@ -78,7 +83,7 @@ function centredText(font: opentype.Font, runs: { text: string; fill: string }[]
 }
 
 /** All dark modules as one path, `cell` px each, from (x, y). */
-function qrPath(code: string, x: number, y: number, area: number) {
+function qrPath(code: string, x: number, y: number, area: number, ink: string) {
   const { modules } = QRCode.create(code, { errorCorrectionLevel: 'M' });
   const cell = Math.floor(area / modules.size);
   const offset = (area - cell * modules.size) / 2;
@@ -88,7 +93,7 @@ function qrPath(code: string, x: number, y: number, area: number) {
       if (modules.get(r, c)) d += `M${x + offset + c * cell} ${y + offset + r * cell}h${cell}v${cell}h-${cell}z`;
     }
   }
-  return `<path d="${d}" fill="${QR_INK}" shape-rendering="crispEdges"/>`;
+  return `<path d="${d}" fill="${ink}" shape-rendering="crispEdges"/>`;
 }
 
 function corners(x: number, y: number, size: number, len: number) {
@@ -105,8 +110,15 @@ function corners(x: number, y: number, size: number, len: number) {
     .join('');
 }
 
-export async function renderQrCard(options: { code: string; label: string }): Promise<Buffer> {
+/** `code` is what the QR holds; `caption` is printed under it when that differs (a merchant's QR holds a link). */
+export async function renderQrCard(options: {
+  code: string;
+  label: string;
+  caption?: string;
+  theme?: keyof typeof THEMES;
+}): Promise<Buffer> {
   const { semibold, medium, logo } = assets();
+  const { bg, ink } = THEMES[options.theme ?? 'partner'];
 
   const disc = 190;
   const discY = 70;
@@ -118,7 +130,7 @@ export async function renderQrCard(options: { code: string; label: string }): Pr
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#8C0A0A"/><stop offset="0.4" stop-color="#750505"/><stop offset="1" stop-color="#430202"/>
+      <stop offset="0" stop-color="${bg[0]}"/><stop offset="0.4" stop-color="${bg[1]}"/><stop offset="1" stop-color="${bg[2]}"/>
     </linearGradient>
     <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#FFE9A8"/><stop offset="0.22" stop-color="#B8922F"/><stop offset="0.45" stop-color="#FFF6D6"/>
@@ -142,9 +154,9 @@ export async function renderQrCard(options: { code: string; label: string }): Pr
 
   ${corners(plateX - 26, plateY - 26, plate + 52, 70)}
   <rect x="${plateX}" y="${plateY}" width="${plate}" height="${plate}" rx="24" fill="${IVORY}"/>
-  ${qrPath(options.code, plateX + pad, plateY + pad, plate - pad * 2)}
+  ${qrPath(options.code, plateX + pad, plateY + pad, plate - pad * 2, ink)}
 
-  ${centredText(semibold, [{ text: options.code, fill: WHITE }], plateY + plate + 108, 46, 0.08)}
+  ${centredText(semibold, [{ text: options.caption ?? options.code, fill: WHITE }], plateY + plate + 108, 46, 0.08)}
   ${centredText(medium, [{ text: 'Show this QR at any participating Lot More outlet', fill: '#F3D9A4' }], H - 80, 26, 0.02)}
 </svg>`;
 

@@ -2,10 +2,11 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { referrals } from '../lib/referral';
 import { SESSION_TOKEN_KEY, useAuthStore } from '../store/auth-store';
 
 /** Routes that work without a session; everything else needs a signed-in partner. */
-const PUBLIC_SEGMENTS = new Set(['(auth)', 'onboarding']);
+const PUBLIC_SEGMENTS = new Set(['(auth)', 'onboarding', 'invite']);
 
 /**
  * Keeps signed-out users off partner pages: after sign-out, browser back navigation, a stale
@@ -31,6 +32,12 @@ export function AuthGate() {
   useEffect(() => {
     if (navigationReady && !isLoading && !partner && !isPublic) router.replace('/(auth)/login');
   }, [navigationReady, isLoading, partner, isPublic, router]);
+
+  // Signed out: pick up the invite the app was installed from. Registered or signed in: it is used up.
+  const signedIn = !!partner;
+  useEffect(() => {
+    if (!isLoading) void (signedIn ? referrals.finish() : referrals.start());
+  }, [isLoading, signedIn]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;

@@ -2,13 +2,14 @@ import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { QRCodeType } from '@lotmorewins/types';
 import apiClient from './api';
-import { qrToPngBase64 } from './qr-png';
-import { base64ToBlob, shareImage } from './share-image';
+import { downloadPngOnWeb } from '@lotmorewins/invite';
+import { qrToPngBase64 } from '@lotmorewins/invite/src/qr-png';
+import { shareImage } from './invite';
 
 /**
  * Download and share for the QR pages. The image is the branded QR card drawn by the server
  * (logo, title, QR and code on the app's red gradient). When it cannot be fetched (offline),
- * a plain QR generated on the device (lib/qr-png) is used instead, so saving still works.
+ * a plain QR generated on the device (@lotmorewins/invite) is used instead, so saving still works.
  */
 
 export class QrExportError extends Error {}
@@ -46,19 +47,6 @@ async function saveWithFolderPicker(base64: string, fileName: string): Promise<b
   return true;
 }
 
-/** Web: the browser's own download of the PNG. */
-function downloadOnWeb(base64: string, fileName: string) {
-  const blob = base64ToBlob(base64, 'image/png');
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${fileName}.png`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
 /**
  * Saves the QR card as a PNG. Returns where it went, or null when the user backed out.
  * Photos / Gallery first; on Android, if the gallery cannot be written to, the user picks a
@@ -69,7 +57,7 @@ export async function saveQrImage(source: QrImageSource, prefetched?: string): P
 
   if (Platform.OS === 'web') {
     try {
-      downloadOnWeb(base64, source.fileName);
+      downloadPngOnWeb(base64, source.fileName);
       return 'download';
     } catch {
       throw new QrExportError('We couldn’t download the QR code. Please try again.');

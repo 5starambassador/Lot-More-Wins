@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { MerchantOtpSent, MerchantSession } from '@lotmorewins/types';
 import { merchantRegisterSchema } from '@lotmorewins/validation';
+import { isReferralErrorCode, isRefusal, parseReferralCode, type ReferralCheck } from '@lotmorewins/invite';
 import { Button, Field, Notice, OtpInput, Screen, TopBar, Txt } from '../../components/ui';
-import { api, errorMessage } from '../../lib/api';
+import { api, ApiError, errorMessage } from '../../lib/api';
+import { referrals } from '../../lib/referral';
 import { useAuthStore } from '../../store/auth-store';
 import { space } from '../../theme/tokens';
 
@@ -39,6 +41,26 @@ export default function RegisterScreen() {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The referral code in "Referred by", once the server has confirmed it. */
+  const [referral, setReferral] = useState<ReferralCheck | null>(null);
+  const [inviteExpired, setInviteExpired] = useState(false);
+  const answered = useRef(false);
+
+  // Fill in "Referred by" from the invite this person came with, unless they have typed in it.
+  useEffect(() => {
+    let active = true;
+    void referrals.resolve().then((result) => {
+      if (!active) return;
+      if (result.status === 'invalid') setInviteExpired(true);
+      if (answered.current) return;
+      if (result.status === 'valid') setReferral(result.referral);
+      const code = result.status === 'valid' ? result.referral.code : result.status === 'unchecked' ? result.code : null;
+      if (code) setForm((f) => ({ ...f, referredBy: code }));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const set = (key: DetailKey) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -58,11 +80,34 @@ export default function RegisterScreen() {
     return false;
   };
 
+  /**
+   * "Referred by" also takes a plain name, so only what looks like a code is checked. False when the
+   * server refuses it; a check that could not run leaves it to the server at registration.
+   */
+  const checkReferral = async (): Promise<boolean> => {
+    const typed = form.referredBy.trim();
+    const code = parseReferralCode(typed);
+    if (!code) {
+      setReferral(null);
+      return true;
+    }
+    try {
+      setReferral(await api<ReferralCheck>(`/invite/${encodeURIComponent(typed)}?app=merchant`, { auth: false }));
+      return true;
+    } catch (e) {
+      setReferral(null);
+      if (!isRefusal(e)) return true;
+      setErrors({ referredBy: `${errorMessage(e)} Correct it or leave it empty.` });
+      return false;
+    }
+  };
+
   const sendCode = async () => {
     setError(null);
     if (!checkDetails()) return;
     setBusy(true);
     try {
+      if (!(await checkReferral())) return;
       const result = await api<MerchantOtpSent>('/merchant/auth/otp', {
         body: { email: form.email.trim(), purpose: 'register', mobile: form.mobile, name: form.contactName },
         auth: false,
@@ -82,11 +127,22 @@ export default function RegisterScreen() {
     if (password !== confirm) return setError('The two passwords do not match.');
     setBusy(true);
     try {
-      const session = await api<MerchantSession>('/merchant/auth/register', { body: { ...form, email: form.email.trim(), otp, password }, auth: false });
+      const session = await api<MerchantSession>('/merchant/auth/register', {
+        body: { ...form, email: form.email.trim(), otp, password, ...(referral ? { referralCode: referral.code } : null) },
+        auth: false,
+      });
       await setSession(session);
       router.replace('/home');
     } catch (e) {
-      setError(errorMessage(e));
+      if (e instanceof ApiError && isReferralErrorCode(e.code)) {
+        // The code stopped working since step 1 (or is their own): it must not block the account.
+        setReferral(null);
+        set('referredBy')('');
+        await referrals.discard();
+        setError(`${errorMessage(e)} It has been removed. Tap Create my account to continue without it.`);
+      } else {
+        setError(errorMessage(e));
+      }
     } finally {
       setBusy(false);
     }
@@ -175,7 +231,26 @@ export default function RegisterScreen() {
         </View>
       </View>
       <Field label="UPI ID for payouts" required autoCapitalize="none" value={form.upiId} onChangeText={set('upiId')} error={errors.upiId} placeholder="name@bank" />
-      <Field label="Referred by (optional)" value={form.referredBy} onChangeText={set('referredBy')} error={errors.referredBy} />
+      <Field
+        label="Referred by (optional)"
+        value={form.referredBy}
+        onChangeText={(v) => {
+          answered.current = true;
+          setReferral(null);
+          set('referredBy')(v);
+        }}
+        error={errors.referredBy}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        placeholder="Referral code or name"
+        hint={
+          referral && form.referredBy
+            ? `Invited by ${referral.referrerName}`
+            : inviteExpired && !form.referredBy
+              ? 'The invite link you used is no longer active. You can still register.'
+              : 'The referral code in your invitation, if you have one.'
+        }
+      />
     </Screen>
   );
 }

@@ -1,6 +1,7 @@
 import { type ComponentProps } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { inviteCopy } from '@lotmorewins/invite';
 import type { PartnerHome, PartnerWallet } from '@lotmorewins/types';
 import { formatINR, formatPercent, formatPoints } from '../../lib/format';
 import { walletFormat } from '../../lib/wallet-display';
@@ -67,17 +68,16 @@ export function InviteCard({
   registrationCount?: number;
   onPress: () => void;
 }) {
+  const copy = inviteCopy('PARTNER', '');
   return (
-    <Glass onPress={onPress} accessibilityLabel="Invite family and friends" rounded={radius.lg} style={styles.invite}>
+    <Glass onPress={onPress} accessibilityLabel={copy.cardTitle} rounded={radius.lg} style={styles.invite}>
       <View style={styles.inviteIcon}>
         <Ionicons name="heart" size={20} color={colors.gold} />
       </View>
       <View style={styles.flex}>
-        <Txt variant="bodyMedium">Invite family &amp; friends</Txt>
+        <Txt variant="bodyMedium">{copy.cardTitle}</Txt>
         <Txt variant="small" tone="secondary">
-          {registrationCount && registrationCount > 0
-            ? `${registrationCount.toLocaleString('en-IN')} ${registrationCount === 1 ? 'partner joined' : 'partners joined'} with your Partner ID. Tap to view & share.`
-            : 'Share the Lot More Partner app and track friends who register with your Partner ID.'}
+          {registrationCount ? copy.joined(registrationCount) : copy.cardBody}
         </Txt>
       </View>
       <View style={styles.share}>

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="%LANG_ISO_CODE%">
+  <head>
+    <meta charset="utf-8" />
+    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <title>%WEB_TITLE%</title>
+    <meta name="description" content="Share your referral QR with guests and earn a commission on every bill they pay at Lot More outlets." />
+    <meta name="theme-color" content="#0A3A33" />
+
+    <!-- Home-screen shortcut: the Merchant App icon instead of a generated letter. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="LMW Merchant" />
+    <meta name="application-name" content="LMW Merchant" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+
+    <!--
+      Install popup (components/install/InstallPopup.tsx): Chrome fires beforeinstallprompt once,
+      often before the app has loaded, so it is kept here until the popup asks for it.
+    -->
+    <script>
+      (function () {
+        var state = (window.__lmwInstall = { prompt: null, installed: false });
+        function changed() {
+          window.dispatchEvent(new Event('lmw-install-change'));
+        }
+        window.addEventListener('beforeinstallprompt', function (event) {
+          // Our own popup offers the install, instead of Chrome's mini-infobar.
+          event.preventDefault();
+          state.prompt = event;
+          changed();
+        });
+        window.addEventListener('appinstalled', function () {
+          state.prompt = null;
+          state.installed = true;
+          changed();
+        });
+        if ('serviceWorker' in navigator) {
+          window.addEventListener('load', function () {
+            navigator.serviceWorker.register('/sw.js').catch(function () {});
+          });
+        }
+      })();
+    </script>
+
+    <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
+    <style id="expo-reset">
+      /* These styles make the body full-height */
+      html,
+      body {
+        height: 100%;
+        background-color: #0A3A33;
+      }
+      /* These styles disable body scrolling if you are using <ScrollView> */
+      body {
+        overflow: hidden;
+      }
+      /* These styles make the root element full-height */
+      #root {
+        display: flex;
+        height: 100%;
+        flex: 1;
+      }
+    </style>
+  </head>
+
+  <body>
+    <noscript>
+      You need to enable JavaScript to run this app.
+    </noscript>
+    <div id="root"></div>
+  </body>
+</html>

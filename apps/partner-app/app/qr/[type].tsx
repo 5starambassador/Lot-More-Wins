@@ -15,6 +15,7 @@ import { useReturnHomeOnBill } from '../../lib/bill-watch';
 import { describeError, useHome } from '../../lib/queries';
 import { formatPercent } from '../../lib/format';
 import { useWalletFormat } from '../../lib/wallet-display';
+import { GUEST_QR_TITLE, guestQrMessage } from '@lotmorewins/invite';
 import { QrExportError, qrImageBase64, saveQrImage, shareQrImage } from '../../lib/qr-export';
 import { colors, fonts, GUTTER, radius, space } from '../../theme/tokens';
 
@@ -112,18 +113,16 @@ export default function QrScreen() {
       // Counted for the Super Admin's referral tracking; never blocks the share itself.
       apiClient.trackReferralShare().catch(() => {});
 
-      const link = home.data?.appDownloadUrl;
       const discount = home.data?.offers.referralDiscount;
-      const lines = [
-        `${partner?.name ?? 'A Lot More partner'} has shared a Lot More Wins referral QR with you.`,
-        `Show this QR code at the billing counter of any participating Lot More outlet to get ${
-          discount ? `up to ${formatPercent(discount)} off your bill` : 'your discount'
-        }.`,
-        link ? `Download the Lot More Partner app to earn rewards of your own: ${link}` : null,
-      ];
+      const message = guestQrMessage({
+        name: partner?.name,
+        fallbackName: 'A Lot More partner',
+        discount: discount ? formatPercent(discount) : null,
+        downloadUrl: home.data?.appDownloadUrl,
+      });
       await shareQrImage(
         { type: page.qrType, code, fileName: page.fileName },
-        { message: lines.filter(Boolean).join('\n\n'), title: 'Lot More Wins — Referral QR' },
+        { message, title: GUEST_QR_TITLE },
         card.data
       );
       return null;

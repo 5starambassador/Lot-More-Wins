@@ -15,6 +15,8 @@ import { firstTimeWindowOpen } from './billing';
 import { referralProgress } from './referral-rewards';
 import { countPartnerRegistrationReferrals } from './registration-referrals';
 import { serializeOutlet } from './outlets';
+import { parseReferralCode } from '@lotmorewins/invite';
+import { findReferrer } from './invites';
 
 /**
  * Partner profile helpers. There is a single partner role: every partner gets the same
@@ -139,6 +141,11 @@ export async function referredByData(
   if (!input) return {};
   if (input.type === 'PARTNER') {
     const entered = (input.partnerCode ?? '').trim();
+    // An outlet's invite code typed in the same box (the invitation asks for it there).
+    if (parseReferralCode(entered)?.type === 'OUTLET') {
+      const outlet = await findReferrer(entered, 'partner');
+      if (outlet) return { referredByType: 'OUTLET', referredByText: outlet.name, referredByOutletId: outlet.id };
+    }
     const match = await prisma.partner.findFirst({
       where: {
         OR: [{ partnerCode: { equals: entered, mode: 'insensitive' } }, { mobile: entered }],

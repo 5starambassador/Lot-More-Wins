@@ -12,8 +12,11 @@ const nextConfig = {
   // functions include the Prisma query engine and other root node_modules.
   outputFileTracingRoot: monorepoRoot,
   // Fonts and logo read from disk by the QR card renderer (lib/qr-card).
-  outputFileTracingIncludes: { '/api/partner/qr-card': ['./assets/**/*'] },
-  transpilePackages: ['@lotmorewins/types', '@lotmorewins/validation', '@lotmorewins/api-client'],
+  outputFileTracingIncludes: {
+    '/api/partner/qr-card': ['./assets/**/*'],
+    '/api/merchant/qr-card': ['./assets/**/*'],
+  },
+  transpilePackages: ['@lotmorewins/invite', '@lotmorewins/types', '@lotmorewins/validation', '@lotmorewins/api-client'],
 };
 
 export default nextConfig;

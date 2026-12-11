@@ -25,10 +25,15 @@ export function ReferredByFields({
   value,
   onChange,
   errors = {},
+  invitedBy = null,
+  note = null,
 }: {
   value: PartnerReferredByPayload | null;
   onChange: (value: PartnerReferredByPayload | null) => void;
   errors?: ReferredByErrors;
+  /** Name behind the invite link the answer was filled in from. */
+  invitedBy?: string | null;
+  note?: string | null;
 }) {
   const [listOpen, setListOpen] = useState(false);
   const outlets = useOutletOptions(value?.type === 'OUTLET');
@@ -73,7 +78,7 @@ export function ReferredByFields({
             autoCapitalize="characters"
             autoCorrect={false}
             maxLength={40}
-            hint="The ID of the partner who referred you."
+            hint={invitedBy ? `Invited by ${invitedBy}` : 'The ID of the partner who referred you, or the code in your invitation.'}
             error={errors.partnerCode}
           />
         </View>
@@ -115,6 +120,12 @@ export function ReferredByFields({
           />
         </View>
       )}
+
+      {note ? (
+        <Txt variant="caption" tone="muted" style={styles.note}>
+          {note}
+        </Txt>
+      ) : null}
 
       <Modal visible={listOpen} transparent animationType="fade" onRequestClose={() => setListOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setListOpen(false)}>
@@ -196,6 +207,7 @@ const styles = StyleSheet.create({
     marginBottom: space.lg,
   },
   selectText: { flex: 1 },
+  note: { marginTop: space.xs },
   helper: { marginTop: -space.sm, marginBottom: space.lg },
   backdrop: { flex: 1, backgroundColor: colors.scrim, justifyContent: 'center', padding: space.xl },
   sheet: {

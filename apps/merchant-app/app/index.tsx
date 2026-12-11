@@ -5,6 +5,7 @@ import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { Button, Divider, FullScreenLoader, Screen, Txt } from '../components/ui';
 import { BrandLogo, Wordmark } from '../components/brand/Brand';
+import { InstallPopup } from '../components/install/InstallPopup';
 import { useAuthStore } from '../store/auth-store';
 import { colors, space } from '../theme/tokens';
 
@@ -27,55 +28,58 @@ export default function WelcomeScreen() {
   if (merchant) return <Redirect href="/home" />;
 
   return (
-    <Screen
-      footer={
-        <Animated.View entering={FadeIn.delay(350).duration(400)} style={styles.actions}>
-          <Button label="Become a merchant partner" onPress={() => router.push('/register')} />
-          <Button label="I already have an account" variant="ghost" onPress={() => router.push('/login')} />
+    <View style={styles.flex}>
+      <Screen
+        footer={
+          <Animated.View entering={FadeIn.delay(350).duration(400)} style={styles.actions}>
+            <Button label="Become a merchant partner" onPress={() => router.push('/register')} />
+            <Button label="I already have an account" variant="ghost" onPress={() => router.push('/login')} />
+          </Animated.View>
+        }
+      >
+        <Animated.View entering={FadeIn.duration(500)} style={styles.brand}>
+          <BrandLogo size={80} />
+          <View>
+            <Wordmark size="sm" />
+            <Txt variant="overline" tone="gold">
+              Merchant
+            </Txt>
+          </View>
         </Animated.View>
-      }
-    >
-      <Animated.View entering={FadeIn.duration(500)} style={styles.brand}>
-        <BrandLogo size={80} />
-        <View>
-          <Wordmark size="sm" />
+
+        <Animated.View entering={FadeInDown.delay(120).duration(500)} style={styles.hero}>
           <Txt variant="overline" tone="gold">
-            Merchant
+            Merchant partner programme
           </Txt>
-        </View>
-      </Animated.View>
+          <Txt variant="display" style={styles.headline}>
+            Refer guests.{'\n'}Earn on every bill.
+          </Txt>
+          <Txt variant="body" tone="secondary">
+            For drivers, hotels, resorts, guest houses and anyone who sends guests our way.
+          </Txt>
+        </Animated.View>
 
-      <Animated.View entering={FadeInDown.delay(120).duration(500)} style={styles.hero}>
-        <Txt variant="overline" tone="gold">
-          Merchant partner programme
-        </Txt>
-        <Txt variant="display" style={styles.headline}>
-          Refer guests.{'\n'}Earn on every bill.
-        </Txt>
-        <Txt variant="body" tone="secondary">
-          For drivers, hotels, resorts, guest houses and anyone who sends guests our way.
-        </Txt>
-      </Animated.View>
-
-      <Animated.View entering={FadeInDown.delay(220).duration(500)}>
-        {BENEFITS.map((b, i) => (
-          <View key={b.title}>
-            {i > 0 && <Divider inset={52} />}
-            <View style={styles.benefit}>
-              <View style={styles.benefitIcon}>
-                <Ionicons name={b.icon} size={20} color={colors.gold} />
-              </View>
-              <View style={styles.flex}>
-                <Txt variant="bodyMedium">{b.title}</Txt>
-                <Txt variant="small" tone="secondary">
-                  {b.body}
-                </Txt>
+        <Animated.View entering={FadeInDown.delay(220).duration(500)}>
+          {BENEFITS.map((b, i) => (
+            <View key={b.title}>
+              {i > 0 && <Divider inset={52} />}
+              <View style={styles.benefit}>
+                <View style={styles.benefitIcon}>
+                  <Ionicons name={b.icon} size={20} color={colors.gold} />
+                </View>
+                <View style={styles.flex}>
+                  <Txt variant="bodyMedium">{b.title}</Txt>
+                  <Txt variant="small" tone="secondary">
+                    {b.body}
+                  </Txt>
+                </View>
               </View>
             </View>
-          </View>
-        ))}
-      </Animated.View>
-    </Screen>
+          ))}
+        </Animated.View>
+      </Screen>
+      <InstallPopup />
+    </View>
   );
 }
 
